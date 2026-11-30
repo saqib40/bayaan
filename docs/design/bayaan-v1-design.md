@@ -116,7 +116,7 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 | `bayaan init [--agents ...]` | Installs skills and `.gitignore` entries |
 | `bayaan analyze <video> [--fps 4] [--name]` | Produces the reference workspace described above |
 | `bayaan zoom <video> --from <s> --to <s> [--fps 30] [--out <dir>]` | High-fps extraction of one range with motion aids: timestamp-named frames, labelled motion sheet (labels need ffmpeg `drawtext`), frame-difference strip, and `meta.json` with per-frame motion energy |
-| `bayaan new [dir] --from-ref <name>` | Scaffolds Remotion: `timeline.ts` as single source of timing truth, `theme.ts`, one scene stub per detected cut, reference audio wired, fps and resolution matched |
+| `bayaan new [dir] --from-ref <name> [--force]` | Scaffolds Remotion (from `packages/cli/templates/remotion`): `timeline.ts` as single source of timing truth (per-scene frames plus `refRange` seconds, beats in frames), `theme.ts` from the palette, one scene stub per detected cut, reference audio extracted to `public/audio/` and wired, fps and resolution matched. `dir` defaults to the cwd. The reference is read from `<dir>/.bayaan/reference/<name>/`, else copied there from `./.bayaan/reference/<name>/`. Refuses a non-empty `dir` (ignoring `.bayaan/`, `.git/`) without `--force`; never runs `npm install`; prints the Remotion license notice |
 | `bayaan render-range --from <s> --to <s> [--fps]` | Renders only the needed frames of the composition via Remotion |
 | `bayaan diff --from <s> --to <s> [--fps]` | Range diff with side-by-side grid, metrics, and report |
 | `bayaan check [--window <s>]` | Whole-video coarse diff that ranks ranges by drift |

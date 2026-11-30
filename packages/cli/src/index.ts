@@ -27,6 +27,27 @@ export {
   type AnalyzeResult,
   type MetaFile,
 } from './commands/analyze.js';
+export {
+  scaffoldProject,
+  runNew,
+  assertWritableTarget,
+  newResultSchema,
+  REMOTION_LICENSE_NOTICE,
+  REMOTION_LICENSE_URL,
+  type NewOptions,
+  type NewResult,
+} from './commands/new.js';
+export { buildTimeline, compositionFps, sceneId, type Timeline, type TimelineScene } from './scaffold/timeline.js';
+export {
+  renderTemplate,
+  renderProject,
+  compositionIdFor,
+  themeColors,
+  PROJECT_TEMPLATES,
+  TEMPLATES_DIR,
+  type ScaffoldModel,
+} from './scaffold/templates.js';
+export { resolveReference, loadReference, type ResolvedReference, type ReferenceData } from './scaffold/reference.js';
 export { parseSceneCuts, buildScenes, detectScenes, scenesFileSchema, type Scene, type SceneCut, type ScenesFile } from './analysis/scenes.js';
 export { parseEnvelope, pickOnsets, estimateBpm, detectBeats, beatsFileSchema, type Beat, type BeatsFile, type EnvelopePoint } from './analysis/beats.js';
 export { dominantColors, buildPalette, sampleFrames, paletteFileSchema, type PaletteColor, type PaletteFile, type SampledFrame } from './analysis/palette.js';

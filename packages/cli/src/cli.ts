@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { runAnalyze } from './commands/analyze.js';
 import { runDoctor } from './commands/doctor.js';
+import { runNew } from './commands/new.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
 import { BayaanError, ExitCode } from './errors.js';
 import { createExec } from './ffmpeg/run.js';
@@ -63,6 +64,25 @@ export function createProgram(): Command {
       const output = outputFor(command);
       const exec = createExec();
       process.exitCode = await runAnalyze(output, video, options, {
+        exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
+      });
+    });
+
+  program
+    .command('new')
+    .description('Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference')
+    .argument('[dir]', 'project directory (default: current directory)')
+    .requiredOption('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
+    .option('--force', 'scaffold into a non-empty directory, overwriting generated files')
+    .addHelpText(
+      'after',
+      '\nThe reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +
+        'there from ./.bayaan/reference/<name>/ so the new project is self-contained.',
+    )
+    .action(async (dir: string | undefined, options: { fromRef: string; force?: boolean }, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runNew(output, dir, options, {
         exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
       });
     });
