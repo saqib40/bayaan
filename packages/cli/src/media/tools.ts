@@ -1,5 +1,5 @@
 import { BayaanError } from '../errors.js';
-import type { ExecFn, ExecResult } from '../ffmpeg/run.js';
+import type { ExecFn, ExecOptions, ExecResult } from '../ffmpeg/run.js';
 
 /** Resolved binaries plus the executor used to run them. */
 export interface MediaTools {
@@ -16,8 +16,14 @@ function tail(text: string, lines = 8): string {
 }
 
 /** Runs ffmpeg with {@link FFMPEG_BASE_ARGS} and throws a BayaanError on a non-zero exit. */
-export async function runFfmpeg(tools: MediaTools, args: readonly string[], what: string): Promise<ExecResult> {
-  const result = await tools.exec(tools.ffmpeg, [...FFMPEG_BASE_ARGS, ...args]);
+export async function runFfmpeg(
+  tools: MediaTools,
+  args: readonly string[],
+  what: string,
+  options?: Pick<ExecOptions, 'cwd'>,
+): Promise<ExecResult> {
+  const fullArgs = [...FFMPEG_BASE_ARGS, ...args];
+  const result = await (options ? tools.exec(tools.ffmpeg, fullArgs, options) : tools.exec(tools.ffmpeg, fullArgs));
   if (result.exitCode !== 0) {
     throw new BayaanError(`ffmpeg failed while ${what} (exit ${result.exitCode}):\n${tail(result.stderr)}`);
   }

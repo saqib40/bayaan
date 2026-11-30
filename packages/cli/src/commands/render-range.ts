@@ -39,6 +39,8 @@ export interface RenderRangeOptions {
   composition?: string;
   entry?: string;
   project?: string;
+  /** Programmatic only: shorten `to` to the composition end instead of rejecting a range past it. */
+  clampToEnd?: boolean;
 }
 
 export interface RenderRangeDeps {
@@ -129,7 +131,7 @@ export async function renderRange(
   const exec: ExecFn = (file, args, opts) => deps.exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts });
 
   const from = parseZoomNumber('from', options.from);
-  const to = parseZoomNumber('to', options.to);
+  let to = parseZoomNumber('to', options.to);
   const requestedFps = options.fps === undefined ? undefined : parseZoomNumber('fps', options.fps);
   checkRangeBounds({ from, to, fps: requestedFps });
 
@@ -143,6 +145,8 @@ export async function renderRange(
   const cli = resolveRemotionCli(projectDir, deps.remotion);
   output.debug(`Using @remotion/cli ${cli.version ?? '(unknown version)'} from ${cli.packageDir}`);
   const composition = selectComposition(await listCompositions(cli, exec, projectDir, entry), options.composition);
+  if (options.clampToEnd) to = Math.min(to, composition.durationInFrames / composition.fps);
+  if (from >= to) throw new BayaanError(`--from (${from}) is at or past the end of composition "${composition.id}".`);
   const range = { from, to, fps: requestedFps ?? composition.fps };
   const planned = planRenderFrames(range, composition);
   const frames = uniqueFrames(planned);

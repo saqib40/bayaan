@@ -3,6 +3,9 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { runAnalyze } from './commands/analyze.js';
+import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
+import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
+import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
 import { runNew } from './commands/new.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
@@ -104,6 +107,47 @@ export function createProgram(): Command {
     )
     .action(async (options: RenderRangeOptions, command: Command) => {
       process.exitCode = await runRenderRange(options, outputFor(command));
+    });
+
+  const sourceHelp =
+    '\nThe reference is --ref <name> (an analyzed reference whose meta.json records the source video), --ref <video>, or\n' +
+    'the only analyzed reference. The render is --render <video> (any already-rendered video on the same timeline) or,\n' +
+    'without it, frames rendered from the Remotion project via render-range (needs `npm install` in the project).\n' +
+    `Drift score: 0 (identical structure) .. 1; weights ${Object.entries(DEFAULT_WEIGHTS).map(([name, weight]) => `${name} ${weight}`).join(', ')}.\n` +
+    'Exit code 3 when drift is above --threshold.';
+
+  program
+    .command('diff')
+    .description('Compare one time range of the render against the reference: side-by-side grids, metrics.json and report.md')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds (exclusive)')
+    .option('--fps <fps>', 'sampling rate for the metrics and side-by-side pairs', String(DEFAULT_DIFF_FPS))
+    .option('--ref <name|video>', 'analyzed reference name or reference video file')
+    .option('--render <video>', 'rendered video to compare (default: render the range from the Remotion project)')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--composition <id>', 'composition id when rendering from the project')
+    .option('--entry <file>', 'Remotion entry point when rendering from the project')
+    .option('--threshold <score>', 'drift score (0-1) above which the command exits 3', String(DEFAULT_DIFF_THRESHOLD))
+    .addHelpText('after', `\nOutput: <workspace>/.bayaan/diffs/<from>-<to>@<fps>/ (grid-NN.jpg, metrics.json, report.md).${sourceHelp}`)
+    .action(async (options: DiffOptions, command: Command) => {
+      process.exitCode = await runDiff(options, outputFor(command));
+    });
+
+  program
+    .command('check')
+    .description('Whole-video coarse diff that ranks sliding windows by drift')
+    .option('--window <seconds>', 'window length in seconds (windows overlap by half)', String(DEFAULT_CHECK_WINDOW))
+    .option('--fps <fps>', 'sampling rate of the drift signals', String(DEFAULT_CHECK_FPS))
+    .option('--top <n>', 'number of worst distinct windows to list', String(DEFAULT_CHECK_TOP))
+    .option('--ref <name|video>', 'analyzed reference name or reference video file')
+    .option('--render <video>', 'rendered video to compare (default: render the whole composition from the Remotion project)')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--composition <id>', 'composition id when rendering from the project')
+    .option('--entry <file>', 'Remotion entry point when rendering from the project')
+    .option('--threshold <score>', 'window drift score (0-1) above which the command exits 3', String(DEFAULT_CHECK_THRESHOLD))
+    .addHelpText('after', `\nOutput: <workspace>/.bayaan/diffs/check/ (metrics.json, report.md).${sourceHelp}`)
+    .action(async (options: CheckOptions, command: Command) => {
+      process.exitCode = await runCheck(options, outputFor(command));
     });
 
   return program;

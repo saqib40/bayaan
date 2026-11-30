@@ -82,3 +82,25 @@ export { buildContactSheet, contactSheetLayout, type ContactSheetLayout, type Co
 export { formatTimestamp, frameFileName, parseFrameFileName, roundSeconds } from './media/time.js';
 export { runFfmpeg, type MediaTools } from './media/tools.js';
 export { WORKSPACE_DIR, workspaceRoot, referenceDir, referenceNameFor, slugify, displayPath } from './workspace.js';
+export { diffRange, runDiff, DEFAULT_DIFF_FPS, type DiffOptions, type DiffResult, type DiffMetrics } from './commands/diff.js';
+export { checkVideo, runCheck, DEFAULT_CHECK_FPS, DEFAULT_CHECK_WINDOW, type CheckOptions, type CheckResult, type CheckMetrics } from './commands/check.js';
+export { matchCuts, mergeCuts, cutPenalty, STRONG_CUT_SCORE, WEAK_CUT_SCORE, type CutEvent, type CutStatus, type DetectedCut } from './diff/cuts.js';
+export {
+  scoreWindow,
+  rankWindows,
+  slidingWindows,
+  distinctWindows,
+  pearson,
+  DEFAULT_WEIGHTS,
+  DEFAULT_DIFF_THRESHOLD,
+  DEFAULT_CHECK_THRESHOLD,
+  type Signals,
+  type WindowScore,
+  type RankedWindow,
+  type DriftWeights,
+  type ComponentName,
+} from './diff/metrics.js';
+export { findHints, type Hint } from './diff/hints.js';
+export { buildSeries, signalFps, colourDistance, type SignalSeries } from './diff/signals.js';
+export { parseSsimStats } from './diff/ssim.js';
+export { renderDiffReport, renderCheckReport, type DiffReportModel, type CheckReportModel } from './diff/report.js';

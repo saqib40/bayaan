@@ -91,12 +91,22 @@ All commands read and write `.bayaan/` at the project root. `bayaan init` adds `
 | `.bayaan/reference/<name>/palette.json` | Dominant colors per scene |
 | `.bayaan/reference/<name>/contact-sheet.jpg` | One-image overview of the whole reference |
 | `.bayaan/zoom/<from>-<to>@<fps>/` | High-fps frames, motion contact sheet, frame-difference strip |
-| `.bayaan/diffs/<from>-<to>/` | Side-by-side grid, `metrics.json`, `report.md` |
+| `.bayaan/diffs/<from>-<to>@<fps>/` | Side-by-side grids (`grid-NN.jpg`), `metrics.json`, `report.md` (and `render.mp4` when rendered from the project) |
+| `.bayaan/diffs/check/` | Whole-video `metrics.json` and `report.md` from `bayaan check` |
 | `.bayaan/brief.md`, `.bayaan/timeline.json` | Agent-authored brief and scene-to-range mapping |
 
 ### Diff signals
 
 Ranking of drifting ranges uses structural signals first: cut-time offsets between reference and render, motion-energy curves (mean absolute frame difference over time), and luminance/palette rhythm per scene. SSIM per frame is reported as a secondary signal. `report.md` is written for an agent to read: ranked ranges, numeric deltas, and paths to the side-by-side images. Thresholds are calibrated against the existing projects in the `nayaab-ads` repository.
+
+Both videos are decoded once, in a single ffmpeg run per command (never per window), scaled to the reference aspect ratio:
+
+- **Cuts:** the per-frame `scene` score; a candidate's strength is its prominence over the median of neighbouring non-repeated frames, so continuous fast motion (zooms) is not a run of cuts. Prominence ≥ 0.3 is a cut; ≥ 0.15 only confirms a cut in the other video. Cuts are aligned in order by dynamic programming (tolerance 0.75s); a matched cut is penalized linearly from 0.04s to 0.5s of offset, a missing/extra cut fully. Cut scanning is padded by the tolerance so cuts near the range edges still pair.
+- **Motion:** mean absolute luma difference between consecutive frames at ≥30 fps (48×48 px), averaged per sample; scored on `log2(1 + energy)` (relative mean delta and curve correlation), so moving vs still matters more than how busy the footage is.
+- **Luma / palette rhythm:** correlation of the brightness curve and of brightness / dominant-colour *changes*. Absolute brightness and colour are reported but not scored, because a brand recreation changes them on purpose.
+- **SSIM:** ffmpeg `ssim` per sample, `1 - mean`.
+
+Drift score = 0.4·cuts + 0.4·motion + 0.1·luma + 0.05·palette + 0.05·ssim (each 0..1). `diff` exits 3 when the range score exceeds 0.3, `check` when any 2s window (step 1s, 4 fps) exceeds 0.35. Calibration numbers: `docs/calibration.md`.
 
 ### ffmpeg resolution
 
@@ -118,8 +128,8 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 | `bayaan zoom <video> --from <s> --to <s> [--fps 30] [--out <dir>]` | High-fps extraction of one range with motion aids: timestamp-named frames, labelled motion sheet (labels need ffmpeg `drawtext`), frame-difference strip, and `meta.json` with per-frame motion energy |
 | `bayaan new [dir] --from-ref <name> [--force]` | Scaffolds Remotion (from `packages/cli/templates/remotion`): `timeline.ts` as single source of timing truth (per-scene frames plus `refRange` seconds, beats in frames), `theme.ts` from the palette, one scene stub per detected cut, reference audio extracted to `public/audio/` and wired, fps and resolution matched. `dir` defaults to the cwd. The reference is read from `<dir>/.bayaan/reference/<name>/`, else copied there from `./.bayaan/reference/<name>/`. Refuses a non-empty `dir` (ignoring `.bayaan/`, `.git/`) without `--force`; never runs `npm install`; prints the Remotion license notice |
 | `bayaan render-range --from <s> --to <s> [--fps] [--composition <id>] [--entry src/index.ts] [--project <dir>]` | Renders only the composition frames needed to sample `[from, to)` at `--fps` (default: composition fps) via the project's own `@remotion/cli` (one `remotion render --sequence --frames=<list>` call), into `<project>/.bayaan/renders/<from>-<to>@<fps>/` as JPGs with the same timestamp names as `analyze` frames plus `meta.json` (composition, range, frame list). The frame for timestamp `t` is the one on screen at `t` (`floor(t × fps)`). Exits 2 when Remotion is not installed in the project |
-| `bayaan diff --from <s> --to <s> [--fps]` | Range diff with side-by-side grid, metrics, and report |
-| `bayaan check [--window <s>]` | Whole-video coarse diff that ranks ranges by drift |
+| `bayaan diff --from <s> --to <s> [--fps 10] [--ref <name\|video>] [--render <video>] [--project <dir>] [--threshold 0.3]` | Range diff of the render against the reference into `.bayaan/diffs/<from>-<to>@<fps>/`: side-by-side grids (reference \| render, timestamp labels when `drawtext` exists), `metrics.json` (score, components, cut events, ranked sub-windows, hints, per-sample series) and an agent-facing `report.md` (verdict, worst sub-windows, concrete hints, suggested `zoom`/`diff` commands). The reference is an analyzed reference (`meta.json` records its source video) or a video path; the render is `--render <video>` or frames rendered from the project via `render-range` |
+| `bayaan check [--window 2] [--fps 4] [--top 5] [--ref] [--render] [--project] [--threshold 0.35]` | Whole-video coarse pass: measures both videos once, scores sliding windows (step = half a window), lists the worst distinct windows with hints and next commands in `.bayaan/diffs/check/report.md` + `metrics.json` |
 
 All commands accept `--json` for machine-readable output and `--verbose` for underlying ffmpeg commands. Exit codes: `0` success, `1` usage error, `2` missing dependency, `3` drift above threshold (for `check` and `diff`).
 
@@ -166,7 +176,7 @@ Remaining work falls into: CLI foundation and ffmpeg wrapper; analysis commands;
 
 ## Open questions
 
-- Default drift thresholds, pending calibration on existing projects.
+- Footage-based recreations (different source footage, continuous zooms) have a higher drift baseline than motion-graphics recreations; per-project threshold guidance may be needed (see `docs/calibration.md`).
 - Whether Cursor needs a `.cursor/rules` fallback in practice or native `SKILL.md` support suffices.
 
 ## References
