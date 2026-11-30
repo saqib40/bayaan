@@ -1,0 +1,88 @@
+---
+name: bayaan-workflow
+description: End-to-end Bayaan process for turning a reference video into a brand's own Remotion video - doctor, analyze, style spec, brand brief, scaffold, 1:1 recreation, repair loop, checkpoint commit, then improvisation. Use when starting a reference-inspired video, when deciding what to do next in a bayaan project, or before committing or publishing a render.
+---
+
+# Bayaan workflow
+
+Bayaan is a deterministic CLI (no LLM inside). You do the creative work; the CLI measures. Work in
+phases and do not start a phase until the previous gate is met.
+
+For Remotion code itself (compositions, `interpolate`, `spring`, fonts, audio, `<OffthreadVideo>`), use
+the official `remotion-best-practices` skill. If it is not installed, install it with
+`npx skills add remotion-dev/skills`. Do not re-derive Remotion practices here.
+
+## Copyright stance (always)
+
+- The reference is inspiration for pacing, cuts and motion. Copy its structure, never its content.
+- Keep reference media local. Never commit the reference video, its frames, contact sheet, zoom output
+  or extracted audio (`public/audio/reference.*`). The scaffolded `.gitignore` covers these; check
+  `git status` before every commit.
+- Never embed reference footage, frames, logos or copy in the composition. The scaffolded reference audio
+  is a timing guide only; replace it with licensed brand music before any render leaves your machine.
+- The final video uses the brand's own assets, fonts, copy and music.
+
+## Phases and gates
+
+| # | Phase | Do | Gate to move on |
+|---|---|---|---|
+| 1 | Doctor | `bayaan doctor` | ffmpeg/ffprobe found (exit 0). Exit 2 = missing dependency: fix it first. |
+| 2 | Analyze | `bayaan analyze <video> --name <name>` (see fps below) | `.bayaan/reference/<name>/` has frames, scenes, beats, palette, contact sheet |
+| 3 | Study + style spec | Follow the `bayaan-analyze` skill; zoom into anything you cannot describe | `.bayaan/style-spec.md` written, every scene described |
+| 4 | Brand brief | Follow the `bayaan-brand-remap` skill | `.bayaan/brief.md` maps every reference scene to brand content; open items marked, nothing invented |
+| 5 | Scaffold | `bayaan new <dir> --from-ref <name>`, then `npm install` in `<dir>` | `npm run typecheck` passes; Studio opens |
+| 6 | Recreate 1:1 | Build scene by scene (below) | Every scene implemented; render length equals reference length |
+| 7 | Repair loop | Follow the `bayaan-repair-loop` skill | `bayaan check` exits 0 (footage-heavy: see below) |
+| 8 | Checkpoint | Commit the 1:1 recreation | Clean commit, no reference media staged |
+| 9 | Improvise | Apply the brief's creative changes on top of the checkpoint | Brief deliverables met |
+
+### Choosing analyze fps
+
+- `--fps 4` (default): overview for most ads; enough to read layout, type and scene content.
+- `--fps 8` to `--fps 12`: fast-cut edits (cuts under ~0.5 s apart, kinetic type on every beat).
+- Never try to read fine motion from analyze frames: that is what `bayaan zoom` (30 fps) is for.
+- If `scenes.json` misses obvious cuts, re-run with a lower `--scene-threshold` (e.g. 0.2); if a
+  continuous zoom or flash shows up as many cuts, raise it (e.g. 0.4).
+
+## Recreating 1:1 (phase 6)
+
+- `src/timeline.ts` is the single source of timing truth: per scene `from`, `durationInFrames` and the
+  reference `refRange` (seconds), plus `beats` in frames. Scenes read timing through props.
+- Never hard-code composition frame numbers inside scene components. Timing inside a scene is relative to
+  the scene start; anything shared across scenes or synced to a beat lives in `timeline.ts`.
+- `refRange` is the reference truth: do not edit it to make a diff pass. If you change a scene's
+  `durationInFrames`, shift `from` of every later scene by the same amount.
+- Work in reference order, one scene at a time. Each `src/scenes/SceneNN.tsx` stub names its reference
+  range and frames; open those frames, zoom if motion is unclear, implement, then
+  `bayaan diff --from <start> --to <end>` on that scene before moving on.
+- Fonts, palette and easing go in `src/theme.ts` so the video reads as one system.
+- Use brand assets from the brief where the reference has content (product shots, logo, copy). Use a
+  clearly marked placeholder when an asset is missing; do not borrow the reference's.
+
+## Footage-heavy references
+
+Recreations built on different footage (photos, continuous zooms, grain, colour vs black and white) have a
+higher drift baseline (about 0.15 to 0.35 per window) than motion-graphics recreations (under 0.15). There,
+`bayaan check` may exit 3 or barely pass even when timing is right. Use the ranking, not the exit code:
+fix windows whose hints name cuts or motion, and stop when the remaining drift is luma, palette or SSIM
+only. Details: `bayaan-repair-loop`.
+
+## Checkpoint commit (phase 8)
+
+Commit the matched 1:1 recreation before any improvisation so you can always diff back to it:
+
+```bash
+git status            # no reference video, frames, zoom/diff output or public/audio/reference.*
+git add -A
+git commit -m "checkpoint: <name> 1:1 recreation before improvisation"
+```
+
+Commit `.bayaan/style-spec.md`, `.bayaan/brief.md` and the small reference JSON files (`meta.json`,
+`scenes.json`, `beats.json`, `palette.json`) with it.
+
+## Improvising (phase 9)
+
+- Branch from the checkpoint. Apply the brief: brand copy, assets, music, extra scenes, cutdowns.
+- While the timeline stays 1:1 you can keep running `bayaan check` to catch accidental timing drift. Once
+  you change timing on purpose, `check` no longer applies to those ranges (v1 diffs are 1:1 only).
+- Before publishing, re-read the copyright stance above and the brief's accuracy guardrails.
