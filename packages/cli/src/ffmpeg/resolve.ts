@@ -1,5 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { MissingDependencyError } from '../errors.js';
 import { exec as defaultExec, type ExecFn } from './run.js';
@@ -24,6 +25,8 @@ export interface ResolveDeps {
   exec: ExecFn;
   fileExists: (filePath: string) => boolean;
   bundledPath: (tool: ToolName) => string | undefined;
+  /** Returns a runnable path for a bundled binary (repairing a missing exec bit), or undefined if impossible. */
+  makeExecutable: (filePath: string) => string | undefined;
   log: (message: string) => void;
 }
 
@@ -67,13 +70,117 @@ export function findOnPath(
 
 const require = createRequire(import.meta.url);
 
+/** npm packages whose per-platform optionalDependencies ship the bundled binaries (no install scripts needed). */
+export const BUNDLED_PACKAGES: Record<ToolName, string> = {
+  ffmpeg: '@ffmpeg-installer/ffmpeg',
+  ffprobe: '@ffprobe-installer/ffprobe',
+};
+
+export interface BundledLookup {
+  platform: NodeJS.Platform;
+  arch: string;
+  /** Resolves a package's package.json path, or undefined when the package is not installed. */
+  resolvePackageJson: (packageName: string) => string | undefined;
+  fileExists: (filePath: string) => boolean;
+}
+
+/** Name of the per-platform package carrying the binary, e.g. `@ffprobe-installer/darwin-arm64`. */
+export function bundledPlatformPackage(tool: ToolName, platform: string, arch: string): string {
+  return `@${tool}-installer/${platform}-${arch}`;
+}
+
+/** Locates the bundled binary inside the installed per-platform package, if any. */
+export function findBundledBinary(tool: ToolName, lookup: BundledLookup): string | undefined {
+  const packageJson = lookup.resolvePackageJson(bundledPlatformPackage(tool, lookup.platform, lookup.arch));
+  if (!packageJson) return undefined;
+  const pathApi = lookup.platform === 'win32' ? path.win32 : path.posix;
+  const binary = pathApi.join(pathApi.dirname(packageJson), lookup.platform === 'win32' ? `${tool}.exe` : tool);
+  return lookup.fileExists(binary) ? binary : undefined;
+}
+
+// Platform packages are optionalDependencies of the meta package, so resolve from there (handles non-hoisted installs).
+function resolveFromMeta(metaPackage: string, packageName: string): string | undefined {
+  for (const base of [() => require.resolve(`${metaPackage}/package.json`), () => import.meta.url]) {
+    try {
+      return createRequire(base()).resolve(`${packageName}/package.json`);
+    } catch {
+      // try the next resolution base
+    }
+  }
+  return undefined;
+}
+
 function defaultBundledPath(tool: ToolName): string | undefined {
+  return findBundledBinary(tool, {
+    platform: process.platform,
+    arch: process.arch,
+    resolvePackageJson: (packageName) => resolveFromMeta(BUNDLED_PACKAGES[tool], packageName),
+    fileExists: isFile,
+  });
+}
+
+export interface ExecutableFs {
+  platform: NodeJS.Platform;
+  isExecutable: (filePath: string) => boolean;
+  chmod: (filePath: string, mode: number) => void;
+  stat: (filePath: string) => { mode: number; size: number };
+  copy: (from: string, to: string) => void;
+  mkdir: (dir: string) => void;
+  cacheDir: string;
+}
+
+function defaultCacheDir(env: Record<string, string | undefined> = process.env): string {
+  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'bayaan', 'bin');
+}
+
+const defaultExecutableFs: ExecutableFs = {
+  platform: process.platform,
+  isExecutable: (filePath) => {
+    try {
+      accessSync(filePath, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  chmod: chmodSync,
+  stat: (filePath) => statSync(filePath),
+  copy: copyFileSync,
+  mkdir: (dir) => mkdirSync(dir, { recursive: true }),
+  cacheDir: defaultCacheDir(),
+};
+
+function sameSize(fs: ExecutableFs, a: string, b: string): boolean {
   try {
-    const candidate =
-      tool === 'ffmpeg'
-        ? (require('ffmpeg-static') as string | null)
-        : (require('ffprobe-static') as { path?: string }).path;
-    return candidate ?? undefined;
+    return fs.stat(a).size === fs.stat(b).size;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Bundled binaries arrive via npm tarballs; some (the @ffprobe-installer ones) are packed without the exec bit,
+ * which their blocked postinstall would have added. Add it in place, or, when the install dir is read-only
+ * (e.g. a root-owned global install), copy the binary into a per-user cache and make that copy executable.
+ */
+export function ensureExecutable(filePath: string, fs: ExecutableFs = defaultExecutableFs): string | undefined {
+  if (fs.platform === 'win32' || fs.isExecutable(filePath)) return filePath;
+  try {
+    fs.chmod(filePath, fs.stat(filePath).mode | 0o111);
+    if (fs.isExecutable(filePath)) return filePath;
+  } catch {
+    // fall through to the cache copy
+  }
+  try {
+    const packageDir = path.posix.basename(path.posix.dirname(filePath));
+    const scopeDir = path.posix.basename(path.posix.dirname(path.posix.dirname(filePath)));
+    const cached = path.posix.join(fs.cacheDir, scopeDir, packageDir, path.posix.basename(filePath));
+    if (!fs.isExecutable(cached) || !sameSize(fs, cached, filePath)) {
+      fs.mkdir(path.posix.dirname(cached));
+      fs.copy(filePath, cached);
+      fs.chmod(cached, 0o755);
+    }
+    return fs.isExecutable(cached) ? cached : undefined;
   } catch {
     return undefined;
   }
@@ -86,6 +193,7 @@ function defaultDeps(): ResolveDeps {
     exec: defaultExec,
     fileExists: existsSync,
     bundledPath: defaultBundledPath,
+    makeExecutable: (filePath) => ensureExecutable(filePath),
     log: () => undefined,
   };
 }
@@ -135,13 +243,18 @@ async function hasRequiredFilters(ffmpegPath: string, exec: ExecFn): Promise<str
   return REQUIRED_FILTERS.filter((name) => !available.has(name));
 }
 
-const INSTALL_HINT =
-  'Reinstall bayaan allowing the ffmpeg-static install script (e.g. `npm install --allow-scripts=ffmpeg-static`), ' +
-  'install ffmpeg on your PATH, or set BAYAAN_FFMPEG / BAYAAN_FFPROBE.';
+function installHint(tool: ToolName): string {
+  const platformPackage = bundledPlatformPackage(tool, process.platform, process.arch);
+  return (
+    `Reinstall bayaan with optional dependencies enabled (do not use --omit=optional / --no-optional) so npm ` +
+    `installs ${platformPackage}, install ffmpeg and ffprobe on your PATH, or set ${ENV_VARS.ffmpeg} / ${ENV_VARS.ffprobe}.`
+  );
+}
 
 /**
  * Resolves a usable ffmpeg or ffprobe binary.
- * Order: BAYAAN_FFMPEG / BAYAAN_FFPROBE env var (must exist) → capable system binary on PATH → bundled static binary.
+ * Order: BAYAAN_FFMPEG / BAYAAN_FFPROBE env var (must exist) → capable system binary on PATH → bundled binary from the per-platform
+ * @ffmpeg-installer / @ffprobe-installer optional dependency.
  */
 export async function resolveBinary(tool: ToolName, overrides: Partial<ResolveDeps> = {}): Promise<ResolvedBinary> {
   const deps: ResolveDeps = { ...defaultDeps(), ...overrides };
@@ -171,13 +284,14 @@ export async function resolveBinary(tool: ToolName, overrides: Partial<ResolveDe
     }
   }
 
-  const bundled = deps.bundledPath(tool);
-  if (!bundled || !deps.fileExists(bundled)) {
-    throw new MissingDependencyError(`No usable ${tool} found. ${INSTALL_HINT}`);
+  const installed = deps.bundledPath(tool);
+  if (!installed || !deps.fileExists(installed)) {
+    throw new MissingDependencyError(`No usable ${tool} found. ${installHint(tool)}`);
   }
-  const version = await probeVersion(bundled, deps.exec);
-  if (!version) {
-    throw new MissingDependencyError(`Bundled ${tool} at "${bundled}" could not be executed. ${INSTALL_HINT}`);
+  const bundled = deps.makeExecutable(installed);
+  const version = bundled ? await probeVersion(bundled, deps.exec) : undefined;
+  if (!bundled || !version) {
+    throw new MissingDependencyError(`Bundled ${tool} at "${installed}" could not be executed. ${installHint(tool)}`);
   }
   return { path: bundled, source: 'bundled', version };
 }

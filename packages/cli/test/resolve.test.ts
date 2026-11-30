@@ -8,6 +8,7 @@ import {
   type ExecFn,
   type ResolveDeps,
 } from '../src/index.js';
+import { ensureExecutable, findBundledBinary, type ExecutableFs } from '../src/ffmpeg/resolve.js';
 
 const FULL_FILTERS = `Filters:
   T.. = Timeline support
@@ -41,6 +42,7 @@ function fakeDeps(binaries: Record<string, FakeBinary>, overrides: Partial<Resol
     findOnPath: () => undefined,
     fileExists: (p) => p in binaries,
     bundledPath: (tool) => `/bundled/${tool}`,
+    makeExecutable: (p) => p,
     exec,
     ...overrides,
   };
@@ -98,10 +100,31 @@ describe('resolveFfmpeg', () => {
     await expect(resolveFfmpeg(deps)).resolves.toMatchObject({ source: 'bundled' });
   });
 
-  it('fails with a missing-dependency error when no binary is available', async () => {
+  it('fails with a missing-dependency error naming the platform package when no binary is available', async () => {
     const { deps } = fakeDeps({}, { bundledPath: () => undefined });
 
-    await expect(resolveFfmpeg(deps)).rejects.toMatchObject({ exitCode: ExitCode.MissingDependency });
+    await expect(resolveFfmpeg(deps)).rejects.toMatchObject({
+      exitCode: ExitCode.MissingDependency,
+      message: expect.stringContaining(`@ffmpeg-installer/${process.platform}-${process.arch}`),
+    });
+  });
+
+  it('runs the bundled binary from the path returned by makeExecutable', async () => {
+    const { deps } = fakeDeps(
+      { '/bundled/ffmpeg': { broken: true }, '/cache/ffmpeg': { version: '4.1' } },
+      { makeExecutable: () => '/cache/ffmpeg' },
+    );
+
+    await expect(resolveFfmpeg(deps)).resolves.toEqual({ path: '/cache/ffmpeg', source: 'bundled', version: '4.1' });
+  });
+
+  it('fails with a missing-dependency error when the bundled binary cannot be made executable', async () => {
+    const { deps } = fakeDeps({ '/bundled/ffmpeg': { version: '4.1' } }, { makeExecutable: () => undefined });
+
+    await expect(resolveFfmpeg(deps)).rejects.toMatchObject({
+      exitCode: ExitCode.MissingDependency,
+      message: expect.stringContaining('/bundled/ffmpeg'),
+    });
   });
 });
 
@@ -136,5 +159,96 @@ describe('findOnPath', () => {
 
   it('returns undefined when the binary is not on PATH', () => {
     expect(findOnPath('ffmpeg', { PATH: '/usr/bin:/bin' }, 'linux', () => false)).toBeUndefined();
+  });
+});
+
+describe('findBundledBinary', () => {
+  it('finds ffprobe.exe in the win32-x64 package directory', () => {
+    const resolvePackageJson = vi.fn((name: string) =>
+      name === '@ffprobe-installer/win32-x64' ? 'C:\\nm\\@ffprobe-installer\\win32-x64\\package.json' : undefined,
+    );
+
+    const found = findBundledBinary('ffprobe', { platform: 'win32', arch: 'x64', resolvePackageJson, fileExists: () => true });
+
+    expect(found).toBe('C:\\nm\\@ffprobe-installer\\win32-x64\\ffprobe.exe');
+  });
+
+  it('finds ffmpeg in the darwin-arm64 package directory', () => {
+    const found = findBundledBinary('ffmpeg', {
+      platform: 'darwin',
+      arch: 'arm64',
+      resolvePackageJson: (name) => `/nm/${name}/package.json`,
+      fileExists: (p) => p === '/nm/@ffmpeg-installer/darwin-arm64/ffmpeg',
+    });
+
+    expect(found).toBe('/nm/@ffmpeg-installer/darwin-arm64/ffmpeg');
+  });
+
+  it('returns undefined when no package is installed for the platform', () => {
+    const found = findBundledBinary('ffmpeg', {
+      platform: 'win32',
+      arch: 'arm64',
+      resolvePackageJson: () => undefined,
+      fileExists: () => true,
+    });
+
+    expect(found).toBeUndefined();
+  });
+});
+
+describe('ensureExecutable', () => {
+  function fakeFs(options: { executable?: string[]; readOnly?: string[]; platform?: NodeJS.Platform }) {
+    const executable = new Set(options.executable ?? []);
+    const sizes = new Map<string, number>([['/nm/@ffprobe-installer/linux-x64/ffprobe', 42]]);
+    const fs: ExecutableFs = {
+      platform: options.platform ?? 'linux',
+      cacheDir: '/home/u/.cache/bayaan/bin',
+      isExecutable: (p) => executable.has(p),
+      stat: (p) => ({ mode: 0o644, size: sizes.get(p) ?? 0 }),
+      chmod: vi.fn((p: string) => {
+        if (options.readOnly?.some((dir) => p.startsWith(dir))) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+        executable.add(p);
+      }),
+      copy: vi.fn((from: string, to: string) => sizes.set(to, sizes.get(from) ?? 0)),
+      mkdir: vi.fn(),
+    };
+    return fs;
+  }
+  const installed = '/nm/@ffprobe-installer/linux-x64/ffprobe';
+
+  it('leaves an already executable binary untouched', () => {
+    const fs = fakeFs({ executable: [installed] });
+
+    expect(ensureExecutable(installed, fs)).toBe(installed);
+    expect(fs.chmod).not.toHaveBeenCalled();
+  });
+
+  it('adds the exec bit in place when the install directory is writable', () => {
+    const fs = fakeFs({});
+
+    expect(ensureExecutable(installed, fs)).toBe(installed);
+    expect(fs.chmod).toHaveBeenCalledWith(installed, 0o755);
+    expect(fs.copy).not.toHaveBeenCalled();
+  });
+
+  it('copies to the per-user cache when the install directory is read-only', () => {
+    const fs = fakeFs({ readOnly: ['/nm/'] });
+    const cached = '/home/u/.cache/bayaan/bin/@ffprobe-installer/linux-x64/ffprobe';
+
+    expect(ensureExecutable(installed, fs)).toBe(cached);
+    expect(fs.copy).toHaveBeenCalledWith(installed, cached);
+  });
+
+  it('returns undefined when neither the install directory nor the cache is writable', () => {
+    const fs = fakeFs({ readOnly: ['/nm/', '/home/u/'] });
+
+    expect(ensureExecutable(installed, fs)).toBeUndefined();
+  });
+
+  it('does nothing on Windows, which has no exec bit', () => {
+    const fs = fakeFs({ platform: 'win32' });
+
+    expect(ensureExecutable('C:\\nm\\ffprobe.exe', fs)).toBe('C:\\nm\\ffprobe.exe');
+    expect(fs.chmod).not.toHaveBeenCalled();
   });
 });
