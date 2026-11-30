@@ -28,3 +28,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+
+  examples:
+    name: examples / ${{ matrix.example }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [nayaab-brand-launch, cafe-photo-montage]
+    defaults:
+      run:
+        working-directory: examples/${{ matrix.example }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx tsc --noEmit

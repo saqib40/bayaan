@@ -1,0 +1,112 @@
+{
+  "method": "energy-envelope",
+  "audioStream": 1,
+  "windowSeconds": 0.02322,
+  "bpm": 130.9,
+  "beats": [
+    {
+      "time": 0.012,
+      "strength": 0.596
+    },
+    {
+      "time": 0.615,
+      "strength": 0.526
+    },
+    {
+      "time": 0.801,
+      "strength": 0.815
+    },
+    {
+      "time": 1.707,
+      "strength": 0.405
+    },
+    {
+      "time": 2.844,
+      "strength": 0.485
+    },
+    {
+      "time": 3.077,
+      "strength": 0.834
+    },
+    {
+      "time": 4.447,
+      "strength": 0.966
+    },
+    {
+      "time": 5.352,
+      "strength": 0.309
+    },
+    {
+      "time": 5.817,
+      "strength": 0.514
+    },
+    {
+      "time": 6.049,
+      "strength": 0.597
+    },
+    {
+      "time": 6.536,
+      "strength": 0.502
+    },
+    {
+      "time": 6.722,
+      "strength": 0.436
+    },
+    {
+      "time": 7.163,
+      "strength": 0.554
+    },
+    {
+      "time": 8.069,
+      "strength": 0.302
+    },
+    {
+      "time": 8.975,
+      "strength": 0.39
+    },
+    {
+      "time": 9.439,
+      "strength": 0.714
+    },
+    {
+      "time": 9.671,
+      "strength": 0.757
+    },
+    {
+      "time": 10.112,
+      "strength": 0.442
+    },
+    {
+      "time": 10.391,
+      "strength": 0.499
+    },
+    {
+      "time": 11.714,
+      "strength": 0.815
+    },
+    {
+      "time": 12.62,
+      "strength": 0.423
+    },
+    {
+      "time": 13.084,
+      "strength": 0.819
+    },
+    {
+      "time": 13.293,
+      "strength": 0.797
+    },
+    {
+      "time": 13.758,
+      "strength": 0.912
+    },
+    {
+      "time": 13.99,
+      "strength": 1
+    },
+    {
+      "time": 14.431,
+      "strength": 0.388
+    }
+  ]
+}

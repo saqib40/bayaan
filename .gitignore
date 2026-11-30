@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .bayaan/
+# Examples ship their style spec, brief and small reference JSON (their own .gitignore drops the rest).
+!examples/*/.bayaan/
 .worktrees/
 *.tsbuildinfo
 

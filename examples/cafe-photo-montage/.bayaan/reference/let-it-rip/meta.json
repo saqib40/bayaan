@@ -1,0 +1,19 @@
+{
+  "duration": 15.322,
+  "fps": 30,
+  "width": 720,
+  "height": 1280,
+  "videoCodec": "h264",
+  "format": "mov,mp4,m4a,3gp,3g2,mj2",
+  "audioStreams": [
+    {
+      "index": 1,
+      "codec": "aac",
+      "sampleRate": 44100,
+      "channels": 2,
+      "channelLayout": "stereo"
+    }
+  ],
+  "name": "let-it-rip",
+  "source": "let-it-rip.mp4"
+}

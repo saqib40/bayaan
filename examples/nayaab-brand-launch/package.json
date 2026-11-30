@@ -1,0 +1,26 @@
+{
+  "name": "nayaab-brand-launch",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bayaan example: Nayaab brand launch, a 1:1 recreation of the livingbridge reference",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "build": "remotion bundle src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render": "remotion render src/index.ts NayaabBrandLaunch out/nayaab-brand-launch.mp4"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/noto-sans-kannada": "5.3.0",
+    "@remotion/cli": "4.0.547",
+    "@remotion/media": "4.0.547",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}
