@@ -6,16 +6,21 @@
     "remotion",
     "ffmpeg",
     "video",
-    "cli",
-    "agent-skills"
+    "motion-design",
+    "agent-skills",
+    "cli"
   ],
-  "license": "MIT",
-  "author": "saqib40",
+  "homepage": "https://github.com/saqib40/bayaan#readme",
+  "bugs": {
+    "url": "https://github.com/saqib40/bayaan/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/saqib40/bayaan.git",
     "directory": "packages/cli"
   },
+  "license": "MIT",
+  "author": "saqib40",
   "type": "module",
   "bin": {
     "bayaan": "dist/cli.js"
@@ -31,16 +36,26 @@
   },
   "files": [
     "dist",
-    "templates"
+    "!dist/**/*.map",
+    "templates",
+    "skills",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "npm run build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "contract:update": "node scripts/update-contract.mjs"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "1.1.0",

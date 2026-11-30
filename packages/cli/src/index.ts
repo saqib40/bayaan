@@ -1,4 +1,4 @@
-export { ExitCode, BayaanError, MissingDependencyError, type ExitCodeValue } from './errors.js';
+export { ExitCode, BayaanError, MissingDependencyError, errorResultSchema, type ExitCodeValue } from './errors.js';
 export {
   REQUIRED_FILTERS,
   OPTIONAL_FILTERS,
@@ -103,4 +103,17 @@ export {
 export { findHints, type Hint } from './diff/hints.js';
 export { buildSeries, signalFps, colourDistance, type SignalSeries } from './diff/signals.js';
 export { parseSsimStats } from './diff/ssim.js';
+export {
+  diffResultSchema,
+  diffMetricsSchema,
+  checkResultSchema,
+  checkMetricsSchema,
+  checkWindowSchema,
+  windowScoreSchema,
+  rankedWindowSchema,
+  cutEventSchema,
+  hintSchema,
+  seriesRowSchema,
+  driftWeightsSchema,
+} from './diff/schemas.js';
 export { renderDiffReport, renderCheckReport, type DiffReportModel, type CheckReportModel } from './diff/report.js';
