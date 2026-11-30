@@ -37,7 +37,7 @@ function runCli(args: string[]) {
 }
 
 async function makeVideo(ffmpeg: string, graph: string, file: string): Promise<void> {
-  await execa(ffmpeg, ['-v', 'error', '-y', '-filter_complex', graph, '-map', '[v]', '-c:v', 'mpeg4', '-q:v', '3', path.join(workDir, file)]);
+  await execa(ffmpeg, ['-v', 'error', '-y', '-filter_complex', graph, '-map', '[v]', '-r', String(FPS), '-c:v', 'mpeg4', '-q:v', '3', path.join(workDir, file)]);
 }
 
 const overlaps = (w: { from: number; to: number }, from: number, to: number) => w.from < to && from < w.to;

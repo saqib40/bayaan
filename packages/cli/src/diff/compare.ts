@@ -105,6 +105,7 @@ async function clipFromProject(
         '-framerate', String(rendered.fps),
         '-start_number', '0',
         '-i', path.join(escapeImagePattern(sequenceDir), '%06d.jpg'),
+        '-r', String(rendered.fps),
         '-c:v', 'mpeg4', '-q:v', '2', '-pix_fmt', 'yuv420p',
         clip,
       ],
