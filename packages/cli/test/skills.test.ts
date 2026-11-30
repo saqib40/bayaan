@@ -118,3 +118,60 @@ describe('bayaanInvocations', () => {
     expect(bayaanInvocations('.bayaan/zoom/1-2@30')).toEqual([]);
   });
 });
+
+const repoRoot = path.resolve(skillsDir, '..');
+const docFiles = [
+  'README.md',
+  'CONTRIBUTING.md',
+  'packages/cli/README.md',
+  ...markdownFiles(path.join(repoRoot, 'docs')).map((file) => path.relative(repoRoot, file)),
+  'examples/README.md',
+  ...readdirSync(path.join(repoRoot, 'examples'))
+    .map((entry) => `examples/${entry}/README.md`)
+    .filter((file) => statSync(path.join(repoRoot, file), { throwIfNoEntry: false })?.isFile()),
+].map((file) => file.split(path.sep).join('/'));
+
+/** GitHub heading anchors: lowercase, punctuation dropped, spaces to hyphens. */
+function headingAnchors(markdown: string): Set<string> {
+  const headings = markdown.replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6}\s+(.+)$/gm);
+  return new Set([...headings].map(([, text]) => (text as string).toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-')));
+}
+
+/** Roadmap commands the docs may name before they exist. */
+const plannedCommands = new Set(['make']);
+
+describe('docs', () => {
+  describe.each(docFiles)('%s', (file) => {
+    const source = readFileSync(path.join(repoRoot, file), 'utf8');
+
+    it('only uses bayaan commands and flags that the CLI defines', () => {
+      for (const snippet of codeSnippets(source)) {
+        for (const { command, flags } of bayaanInvocations(snippet)) {
+          if (plannedCommands.has(command) && flags.length === 0) continue;
+          const defined = commands.get(command);
+          expect(defined, `${file}: unknown command "bayaan ${command}" in \`${snippet}\``).toBeDefined();
+          const known = flagsOf(defined as Command);
+          for (const flag of flags) expect(known.has(flag), `${file}: "bayaan ${command}" has no ${flag} (\`${snippet}\`)`).toBe(true);
+        }
+        if (file === 'docs/cli-reference.md') {
+          for (const [, flag] of snippet.matchAll(/(?:^|[\s[])(--[a-z][a-z-]*)/g)) {
+            expect(allFlags.has(flag as string), `${file}: no bayaan command defines ${flag} (\`${snippet}\`)`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('has relative links that resolve to existing files and headings', () => {
+      const prose = source.replace(/```[\s\S]*?```/g, '');
+      for (const [, target] of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^[a-z]+:/i.test(target as string)) continue;
+        const [pathPart, anchor] = (target as string).split('#') as [string, string | undefined];
+        const resolved = pathPart === '' ? path.join(repoRoot, file) : path.resolve(path.dirname(path.join(repoRoot, file)), decodeURI(pathPart));
+        expect(statSync(resolved, { throwIfNoEntry: false }), `${file}: broken link ${target}`).toBeDefined();
+        if (anchor !== undefined) {
+          expect(headingAnchors(readFileSync(resolved, 'utf8')).has(anchor), `${file}: missing anchor ${target}`).toBe(true);
+        }
+      }
+    });
+  });
+});

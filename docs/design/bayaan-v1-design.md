@@ -80,7 +80,7 @@ flowchart LR
 
 ### Workspace
 
-All commands read and write `.bayaan/` at the project root. `bayaan init` adds `.bayaan/` and common reference media patterns to `.gitignore`.
+All commands read and write `.bayaan/` at the project root. `bayaan init` (and the `bayaan new` scaffold) add the regenerable `.bayaan/` output (frames, zoom, diffs, renders) and reference media patterns (contact sheet, extracted reference audio) to `.gitignore`; the small reference JSON files, style spec and brief stay tracked.
 
 | Path | Contents |
 |---|---|
@@ -91,9 +91,10 @@ All commands read and write `.bayaan/` at the project root. `bayaan init` adds `
 | `.bayaan/reference/<name>/palette.json` | Dominant colors per scene |
 | `.bayaan/reference/<name>/contact-sheet.jpg` | One-image overview of the whole reference |
 | `.bayaan/zoom/<from>-<to>@<fps>/` | High-fps frames, motion contact sheet, frame-difference strip |
+| `.bayaan/renders/<from>-<to>@<fps>/` | Composition frames from `bayaan render-range`, timestamp-named like analyze frames, plus `meta.json` |
 | `.bayaan/diffs/<from>-<to>@<fps>/` | Side-by-side grids (`grid-NN.jpg`), `metrics.json`, `report.md` (and `render.mp4` when rendered from the project) |
 | `.bayaan/diffs/check/` | Whole-video `metrics.json` and `report.md` from `bayaan check` |
-| `.bayaan/brief.md`, `.bayaan/timeline.json` | Agent-authored brief and scene-to-range mapping |
+| `.bayaan/style-spec.md`, `.bayaan/brief.md` | Agent-authored style spec and brand brief. The scene-to-range mapping lives in the scaffolded project's `src/timeline.ts` (per-scene `refRange`) |
 
 ### Diff signals
 
@@ -110,7 +111,7 @@ Drift score = 0.4·cuts + 0.4·motion + 0.1·luma + 0.05·palette + 0.05·ssim (
 
 ### ffmpeg resolution
 
-Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, then a system binary if `bayaan doctor` confirms the required filters, then the binaries from the `ffmpeg-static` and `ffprobe-static` dependencies.
+Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, then a system binary if `bayaan doctor` confirms the required filters, then the binaries from the `@ffmpeg-installer/ffmpeg` and `@ffprobe-installer/ffprobe` dependencies (per-platform optional dependencies, no install scripts). There is no bundled binary for Windows on arm64.
 
 ### Skill installation
 
@@ -124,12 +125,12 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 |---|---|
 | `bayaan doctor` | Reports Node, ffmpeg/ffprobe source and capabilities, Remotion presence |
 | `bayaan init [--agents <list>] [--dir <project>] [--yes]` | Installs skills for the detected/prompted/listed agents and appends the `.gitignore` entries of the `new` scaffold; reports created/updated/unchanged per file |
-| `bayaan analyze <video> [--fps 4] [--name]` | Produces the reference workspace described above |
+| `bayaan analyze <video> [--fps 4] [--name] [--scene-threshold 0.3]` | Produces the reference workspace described above |
 | `bayaan zoom <video> --from <s> --to <s> [--fps 30] [--out <dir>]` | High-fps extraction of one range with motion aids: timestamp-named frames, labelled motion sheet (labels need ffmpeg `drawtext`), frame-difference strip, and `meta.json` with per-frame motion energy |
 | `bayaan new [dir] --from-ref <name> [--force]` | Scaffolds Remotion (from `packages/cli/templates/remotion`): `timeline.ts` as single source of timing truth (per-scene frames plus `refRange` seconds, beats in frames), `theme.ts` from the palette, one scene stub per detected cut, reference audio extracted to `public/audio/` and wired, fps and resolution matched. `dir` defaults to the cwd. The reference is read from `<dir>/.bayaan/reference/<name>/`, else copied there from `./.bayaan/reference/<name>/`. Refuses a non-empty `dir` (ignoring `.bayaan/`, `.git/`) without `--force`; never runs `npm install`; prints the Remotion license notice |
 | `bayaan render-range --from <s> --to <s> [--fps] [--composition <id>] [--entry src/index.ts] [--project <dir>]` | Renders only the composition frames needed to sample `[from, to)` at `--fps` (default: composition fps) via the project's own `@remotion/cli` (one `remotion render --sequence --frames=<list>` call), into `<project>/.bayaan/renders/<from>-<to>@<fps>/` as JPGs with the same timestamp names as `analyze` frames plus `meta.json` (composition, range, frame list). The frame for timestamp `t` is the one on screen at `t` (`floor(t × fps)`). Exits 2 when Remotion is not installed in the project |
-| `bayaan diff --from <s> --to <s> [--fps 10] [--ref <name\|video>] [--render <video>] [--project <dir>] [--threshold 0.3]` | Range diff of the render against the reference into `.bayaan/diffs/<from>-<to>@<fps>/`: side-by-side grids (reference \| render, timestamp labels when `drawtext` exists), `metrics.json` (score, components, cut events, ranked sub-windows, hints, per-sample series) and an agent-facing `report.md` (verdict, worst sub-windows, concrete hints, suggested `zoom`/`diff` commands). The reference is an analyzed reference (`meta.json` records its source video) or a video path; the render is `--render <video>` or frames rendered from the project via `render-range` |
-| `bayaan check [--window 2] [--fps 4] [--top 5] [--ref] [--render] [--project] [--threshold 0.35]` | Whole-video coarse pass: measures both videos once, scores sliding windows (step = half a window), lists the worst distinct windows with hints and next commands in `.bayaan/diffs/check/report.md` + `metrics.json` |
+| `bayaan diff --from <s> --to <s> [--fps 10] [--ref <name\|video>] [--render <video>] [--project <dir>] [--composition <id>] [--entry <file>] [--threshold 0.3]` | Range diff of the render against the reference into `.bayaan/diffs/<from>-<to>@<fps>/`: side-by-side grids (reference \| render, timestamp labels when `drawtext` exists), `metrics.json` (score, components, cut events, ranked sub-windows, hints, per-sample series) and an agent-facing `report.md` (verdict, worst sub-windows, concrete hints, suggested `zoom`/`diff` commands). The reference is an analyzed reference (`meta.json` records its source video) or a video path; the render is `--render <video>` or frames rendered from the project via `render-range` |
+| `bayaan check [--window 2] [--fps 4] [--top 5] [--ref] [--render] [--project] [--composition] [--entry] [--threshold 0.35]` | Whole-video coarse pass: measures both videos once, scores sliding windows (step = half a window), lists the worst distinct windows with hints and next commands in `.bayaan/diffs/check/report.md` + `metrics.json` |
 
 All commands accept `--json` for machine-readable output and `--verbose` for underlying ffmpeg commands. Exit codes: `0` success, `1` usage error, `2` missing dependency, `3` drift above threshold (for `check` and `diff`).
 
@@ -145,14 +146,14 @@ All commands accept `--json` for machine-readable output and `--verbose` for und
 ## Security
 
 - Local-only: no network calls at runtime, no uploads, no telemetry. Reference media never leaves the machine.
-- Supply chain: ffmpeg binaries come from `ffmpeg-static` / `ffprobe-static`; versions are pinned and the lockfile committed. `doctor` prints which binary is in use. Users can override with `BAYAAN_FFMPEG`.
+- Supply chain: bundled ffmpeg binaries come from `@ffmpeg-installer/ffmpeg` / `@ffprobe-installer/ffprobe`; versions are pinned exactly and the lockfile committed. The bundled ffmpeg is old (4.1, 2018), so a capable system ffmpeg is preferred, especially for untrusted media. `doctor` prints which binary is in use. Users can override with `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE`.
 - All ffmpeg invocations pass arguments as arrays, never via a shell, to avoid injection through file names.
 - npm releases are published from GitHub Actions with provenance.
 
 ## Dependencies on teams or services
 
 - Remotion (rendering, project structure) and the official `remotion-best-practices` skill.
-- `ffmpeg-static`, `ffprobe-static`.
+- `@ffmpeg-installer/ffmpeg`, `@ffprobe-installer/ffprobe` (and their per-platform binary packages).
 - npm registry and GitHub Actions for release.
 
 ## Implementation alignment notes
@@ -162,7 +163,8 @@ Remaining work falls into: CLI foundation and ffmpeg wrapper; analysis commands;
 ## Known constraints
 
 - Remotion is free for individuals and companies of up to three people; larger companies need a Remotion company license. The README and `bayaan new` must state this.
-- `ffmpeg-static` binaries are GPL builds. Bayaan remains MIT because it depends on them rather than embedding them; third-party notices are documented.
+- The bundled ffmpeg/ffprobe binaries are GPL builds (the `@ffmpeg-installer` / `@ffprobe-installer` wrappers are LGPL-2.1). Bayaan remains MIT because it depends on them rather than embedding them; third-party notices are in `packages/cli/THIRD_PARTY_NOTICES.md` and `docs/licensing.md`.
+- There is no bundled ffmpeg for Windows on arm64 (native arm64 Node); those users need a system ffmpeg or `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE`.
 - Beat detection in v1 uses ffmpeg energy envelopes only, not a dedicated DSP library.
 - Agent skill locations differ and Cursor `SKILL.md` support is recent; the installer keeps a per-agent mapping with tests.
 
@@ -173,6 +175,9 @@ Remaining work falls into: CLI foundation and ffmpeg wrapper; analysis commands;
 - v1 timing alignment is 1:1 between recreation and reference.
 - ffmpeg is bundled for Windows and macOS (and Linux) rather than required as a system install.
 - npm name `bayaan` was unclaimed at planning time.
+- Bundled ffmpeg moved from `ffmpeg-static` / `ffprobe-static` to `@ffmpeg-installer/ffmpeg` / `@ffprobe-installer/ffprobe`, because the former download binaries in install scripts that npm 12 blocks by default. Trade-offs: older bundled ffmpeg (4.1) and no Windows arm64 binary.
+- The scene-to-range mapping is `src/timeline.ts` in the scaffolded project (single source of timing truth), not `.bayaan/timeline.json`; the agent also writes `.bayaan/style-spec.md` next to the brief.
+- `render-range` output (`.bayaan/renders/`) was added to the workspace table, and the command table now lists every option the CLI defines (`--scene-threshold`, `--composition`, `--entry`).
 
 ## Open questions
 
