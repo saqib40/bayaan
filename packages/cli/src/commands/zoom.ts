@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { listFilters, resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
+import { escapeImagePattern, runFfmpeg, type MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
+import { workspaceRoot } from '../workspace.js';
 import { findMotionPeak, parseMotionEnergy } from '../zoom/energy.js';
 import { DIFF_STRIP_GAIN, diffStripFilter, motionSheetFilter, probeZoomSource, zoomThumbWidth } from '../zoom/ffmpeg.js';
 import {
@@ -75,17 +77,12 @@ export interface ZoomDeps {
 const SEQUENCE_PATTERN = '%06d.jpg';
 const SEQUENCE_FILE = /^\d{6}\.jpg$/;
 
-async function runFfmpeg(exec: ExecFn, ffmpeg: string, args: string[], what: string): Promise<string> {
-  const result = await exec(ffmpeg, ['-hide_banner', '-nostdin', '-y', ...args]);
-  if (result.exitCode !== 0) {
-    const tail = result.stderr.trim().split(/\r?\n/).slice(-5).join('\n');
-    throw new BayaanError(`ffmpeg failed while ${what} (exit ${result.exitCode}):\n${tail}`);
-  }
-  return result.stderr;
+function sequencePath(framesDir: string): string {
+  return path.join(escapeImagePattern(framesDir), SEQUENCE_PATTERN);
 }
 
 function sequenceInput(framesDir: string, fps: number): string[] {
-  return ['-framerate', String(fps), '-start_number', '1', '-i', path.join(framesDir, SEQUENCE_PATTERN)];
+  return ['-framerate', String(fps), '-start_number', '1', '-i', sequencePath(framesDir)];
 }
 
 const singleImage = ['-frames:v', '1', '-update', '1', '-q:v', '3'];
@@ -107,21 +104,21 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
   }
 
   const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(resolveDeps), resolveFfprobe(resolveDeps)]);
-  const { duration } = await probeZoomSource(ffprobe.path, videoPath, exec);
+  const tools: MediaTools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec };
+  const { duration } = await probeZoomSource(tools, videoPath);
   const { expectedFrames, warnings } = validateZoomRange(range, duration);
   for (const warning of warnings) output.error(`warning: ${warning}`);
 
   const outDir = options.out
     ? path.resolve(deps.cwd, options.out)
-    : path.join(deps.cwd, '.bayaan', 'zoom', zoomDirName(range));
+    : path.join(workspaceRoot(deps.cwd), 'zoom', zoomDirName(range));
   const framesDir = path.join(outDir, 'frames');
   await rm(framesDir, { recursive: true, force: true });
   await mkdir(framesDir, { recursive: true });
 
   // -ss before -i seeks and then decodes accurately to the exact start; -t bounds the range.
   await runFfmpeg(
-    exec,
-    ffmpeg.path,
+    tools,
     [
       '-ss', String(range.from),
       '-i', videoPath,
@@ -130,7 +127,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
       '-vf', `fps=${range.fps}`,
       '-q:v', '2',
       '-start_number', '1',
-      path.join(framesDir, SEQUENCE_PATTERN),
+      sequencePath(framesDir),
     ],
     'extracting frames',
   );
@@ -145,8 +142,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
   const sheetLayout = { ...sheetGrid, thumbWidth: zoomThumbWidth(sheetGrid.cols) };
   const renderSheet = (labelOffset: number | null) =>
     runFfmpeg(
-      exec,
-      ffmpeg.path,
+      tools,
       [...sequenceInput(framesDir, range.fps), '-vf', motionSheetFilter(sheetLayout, labelOffset), ...singleImage, motionSheet],
       'rendering the motion sheet',
     );
@@ -165,9 +161,9 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
 
   const diffStrip = path.join(outDir, 'diff-strip.jpg');
   const diffGrid = zoomGrid(frameCount - 1);
-  const diffLog = await runFfmpeg(
-    exec,
-    ffmpeg.path,
+  // Overrides the shared base `-loglevel error` so the metadata filter's per-frame YAVG lines are logged.
+  const { stderr: diffLog } = await runFfmpeg(
+    tools,
     [
       '-loglevel', 'info',
       ...sequenceInput(framesDir, range.fps),

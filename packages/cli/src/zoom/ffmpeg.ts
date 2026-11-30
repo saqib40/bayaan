@@ -1,5 +1,5 @@
 import { BayaanError } from '../errors.js';
-import type { ExecFn } from '../ffmpeg/run.js';
+import type { MediaTools } from '../media/tools.js';
 
 /** Gain applied to the difference strip so subtle motion is visible; energy is measured before it. */
 export const DIFF_STRIP_GAIN = 4;
@@ -46,9 +46,12 @@ export function diffStripFilter(layout: SheetLayout): string {
   ].join(',');
 }
 
-/** Probes the duration (seconds) of the first video stream with ffprobe. */
-export async function probeZoomSource(ffprobePath: string, video: string, exec: ExecFn): Promise<{ duration: number }> {
-  const result = await exec(ffprobePath, [
+/**
+ * Probes only the duration (seconds) of the first video stream. Lighter than `probeMedia`, which
+ * also requires dimensions and a frame rate that zoom does not need.
+ */
+export async function probeZoomSource(tools: MediaTools, video: string): Promise<{ duration: number }> {
+  const result = await tools.exec(tools.ffprobe, [
     '-v',
     'error',
     '-select_streams',
