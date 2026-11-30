@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { z } from 'zod';
+import { ExitCode, type ExitCodeValue } from '../errors.js';
+import {
+  OPTIONAL_FILTERS,
+  REQUIRED_FILTERS,
+  checkFilters,
+  resolveBinary,
+  type ResolveDeps,
+  type ToolName,
+} from '../ffmpeg/resolve.js';
+import type { Output } from '../output.js';
+
+export const MIN_NODE_MAJOR = 20;
+
+const toolSchema = z.object({
+  ok: z.boolean(),
+  path: z.string().nullable(),
+  source: z.enum(['env', 'system', 'bundled']).nullable(),
+  version: z.string().nullable(),
+  error: z.string().optional(),
+});
+
+export const doctorReportSchema = z.object({
+  ok: z.boolean(),
+  node: z.object({ version: z.string(), ok: z.boolean(), required: z.string() }),
+  ffmpeg: toolSchema,
+  ffprobe: toolSchema,
+  filters: z.object({
+    required: z.record(z.string(), z.boolean()),
+    optional: z.record(z.string(), z.boolean()),
+  }),
+  remotion: z.object({ found: z.boolean(), version: z.string().nullable() }),
+});
+
+export type DoctorReport = z.infer<typeof doctorReportSchema>;
+type ToolReport = z.infer<typeof toolSchema>;
+
+export interface DoctorDeps {
+  cwd: string;
+  nodeVersion: string;
+  resolve: Partial<ResolveDeps>;
+}
+
+async function inspectTool(tool: ToolName, deps: Partial<ResolveDeps>): Promise<ToolReport> {
+  try {
+    const resolved = await resolveBinary(tool, deps);
+    return { ok: true, ...resolved };
+  } catch (error) {
+    return { ok: false, path: null, source: null, version: null, error: (error as Error).message };
+  }
+}
+
+function findRemotion(cwd: string): DoctorReport['remotion'] {
+  try {
+    const require = createRequire(path.join(cwd, 'noop.js'));
+    const entry = require.resolve('remotion');
+    let dir = path.dirname(entry);
+    while (dir !== path.dirname(dir)) {
+      try {
+        const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name?: string; version?: string };
+        if (pkg.name === 'remotion') return { found: true, version: pkg.version ?? null };
+      } catch {
+        // keep walking up
+      }
+      dir = path.dirname(dir);
+    }
+    return { found: true, version: null };
+  } catch {
+    return { found: false, version: null };
+  }
+}
+
+export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): Promise<DoctorReport> {
+  const deps: DoctorDeps = { cwd: process.cwd(), nodeVersion: process.versions.node, resolve: {}, ...overrides };
+  const nodeMajor = Number(deps.nodeVersion.split('.')[0]);
+  const node = { version: deps.nodeVersion, ok: nodeMajor >= MIN_NODE_MAJOR, required: `>=${MIN_NODE_MAJOR}` };
+
+  const [ffmpeg, ffprobe] = await Promise.all([inspectTool('ffmpeg', deps.resolve), inspectTool('ffprobe', deps.resolve)]);
+
+  const available: Record<string, boolean> = ffmpeg.path
+    ? await checkFilters(ffmpeg.path, deps.resolve.exec)
+    : {};
+  const pick = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, available[name] ?? false]));
+  const filters = { required: pick(REQUIRED_FILTERS), optional: pick(OPTIONAL_FILTERS) };
+  const filtersOk = Object.values(filters.required).every(Boolean);
+
+  return doctorReportSchema.parse({
+    ok: node.ok && ffmpeg.ok && ffprobe.ok && filtersOk,
+    node,
+    ffmpeg,
+    ffprobe,
+    filters,
+    remotion: findRemotion(deps.cwd),
+  });
+}
+
+function mark(ok: boolean): string {
+  return ok ? 'ok ' : 'ERR';
+}
+
+function describeTool(name: string, tool: ToolReport): string {
+  if (!tool.ok) return `[ERR] ${name}: ${tool.error ?? 'not found'}`;
+  return `[ok ] ${name} ${tool.version} (${tool.source}) ${tool.path}`;
+}
+
+export function exitCodeFor(report: DoctorReport): ExitCodeValue {
+  return report.ok ? ExitCode.Ok : ExitCode.MissingDependency;
+}
+
+export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> = {}): Promise<ExitCodeValue> {
+  const report = await collectDoctorReport({
+    ...overrides,
+    resolve: { log: (message) => output.debug(message), ...overrides.resolve },
+  });
+
+  output.result(report);
+  output.info(`[${mark(report.node.ok)}] node ${report.node.version} (requires ${report.node.required})`);
+  output.info(describeTool('ffmpeg', report.ffmpeg));
+  output.info(describeTool('ffprobe', report.ffprobe));
+  for (const [name, ok] of Object.entries(report.filters.required)) {
+    output.info(`[${mark(ok)}] filter ${name} (required)`);
+  }
+  for (const [name, ok] of Object.entries(report.filters.optional)) {
+    output.info(`[${ok ? 'ok ' : '-- '}] filter ${name} (optional)`);
+  }
+  output.info(
+    report.remotion.found
+      ? `[ok ] remotion ${report.remotion.version ?? ''} found in project`.replace('  ', ' ')
+      : '[-- ] remotion not found in this project (needed later for `bayaan new` / `render-range`)',
+  );
+  output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
+  return exitCodeFor(report);
+}

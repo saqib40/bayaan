@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Command, CommanderError } from 'commander';
+import { runDoctor } from './commands/doctor.js';
+import { BayaanError, ExitCode } from './errors.js';
+import { createExec } from './ffmpeg/run.js';
+import { createOutput, type Output } from './output.js';
+import { VERSION } from './version.js';
+
+interface GlobalOptions {
+  json?: boolean;
+  verbose?: boolean;
+}
+
+function outputFor(command: Command): Output {
+  return createOutput(command.optsWithGlobals<GlobalOptions>());
+}
+
+export function createProgram(): Command {
+  const program = new Command();
+  program
+    .name('bayaan')
+    .description('Turn a reference video into your own Remotion video.')
+    .version(VERSION)
+    .option('--json', 'print machine-readable JSON output')
+    .option('--verbose', 'log underlying ffmpeg/ffprobe commands to stderr')
+    .exitOverride();
+
+  program
+    .command('doctor')
+    .description('Check Node, ffmpeg/ffprobe and Remotion availability')
+    .action(async (_options: unknown, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runDoctor(output, {
+        resolve: { exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }) },
+      });
+    });
+
+  return program;
+}
+
+export async function main(argv: string[] = process.argv): Promise<number> {
+  const program = createProgram();
+  try {
+    await program.parseAsync(argv);
+    return typeof process.exitCode === 'number' ? process.exitCode : ExitCode.Ok;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // help/version requests exit 0; commander already printed its message
+      return error.exitCode === 0 ? ExitCode.Ok : ExitCode.UsageError;
+    }
+    const output = createOutput(program.opts<GlobalOptions>());
+    const message = (error as Error).message;
+    const exitCode = error instanceof BayaanError ? error.exitCode : ExitCode.UsageError;
+    if (output.json) output.result({ ok: false, error: message, exitCode });
+    else output.error(`bayaan: ${message}`);
+    return exitCode;
+  }
+}
+
+function isEntrypoint(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    return realpathSync(invoked) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint()) {
+  process.exitCode = await main();
+}
