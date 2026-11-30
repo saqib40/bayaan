@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeResultSchema, exec, newResultSchema, resolveFfmpeg, resolveFfprobe, scenesFileSchema, type NewResult } from '../src/index.js';
+import { runNpm, runNpx } from './helpers/npm.js';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(packageDir, 'dist', 'cli.js');
@@ -96,17 +97,14 @@ describe('bayaan new (built CLI)', () => {
   // Installs Remotion from the npm registry and downloads Chrome Headless Shell: minutes, needs network.
   it.skipIf(!slow)('type-checks and registers the composition in Remotion (BAYAAN_SLOW_TESTS=1)', async () => {
     const cwd = projectFile();
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-    const run = (file: string, args: string[]) => execa(file, args, { cwd, reject: false, shell: process.platform === 'win32' });
 
-    const install = await run(npm, ['install', '--no-audit', '--no-fund']);
+    const install = await runNpm(['install', '--no-audit', '--no-fund'], cwd);
     expect(install.exitCode, install.stderr).toBe(0);
 
-    const tsc = await run(npx, ['tsc', '--noEmit']);
+    const tsc = await runNpx(['--no', '--', 'tsc', '--noEmit'], cwd);
     expect(tsc.exitCode, `${tsc.stdout}${tsc.stderr}`).toBe(0);
 
-    const compositions = await run(npx, ['remotion', 'compositions', 'src/index.ts']);
+    const compositions = await runNpx(['--no', '--', 'remotion', 'compositions', 'src/index.ts'], cwd);
     expect(compositions.exitCode, compositions.stderr).toBe(0);
     expect(compositions.stdout).toMatch(/\bSpot\s+25\s+320x240\s+100\b/);
   }, 900_000);

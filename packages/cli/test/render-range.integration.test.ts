@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exec, frameFileName, renderRangeMetaSchema, renderRangeResultSchema, resolveFfmpeg, resolveFfprobe } from '../src/index.js';
+import { runNpm } from './helpers/npm.js';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = path.join(packageDir, 'dist', 'cli.js');
@@ -57,12 +58,7 @@ describe('bayaan render-range (built CLI)', () => {
 
   // Installs Remotion from the npm registry and downloads Chrome Headless Shell: minutes, needs network.
   it.skipIf(!slow)('renders a 1s range at 10 fps into timestamp-named JPGs (BAYAAN_SLOW_TESTS=1)', async () => {
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const install = await execa(npm, ['install', '--no-audit', '--no-fund'], {
-      cwd: projectDir(),
-      reject: false,
-      shell: process.platform === 'win32',
-    });
+    const install = await runNpm(['install', '--no-audit', '--no-fund'], projectDir());
     expect(install.exitCode, install.stderr).toBe(0);
 
     const result = await runCli(['--json', 'render-range', '--from', '1', '--to', '2', '--fps', '10'], projectDir());

@@ -57,6 +57,8 @@
     "postpack": "node scripts/pack-skills.mjs --clean",
     "pretest": "npm run build",
     "test": "vitest run",
+    "pretest:slow": "npm run build",
+    "test:slow": "vitest run --mode slow test/new.integration.test.ts test/render-range.integration.test.ts test/init.pack.integration.test.ts",
     "contract:update": "node scripts/update-contract.mjs"
   },
   "dependencies": {

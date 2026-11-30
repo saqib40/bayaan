@@ -37,7 +37,8 @@ Run from the repository root:
 | `npm run contract:update` | Regenerates the CLI contract snapshot |
 | `npm run changeset` | Adds a changeset for your change |
 
-CI runs lint, typecheck, build and test on pull requests, and type-checks each example.
+CI runs lint, typecheck, build and test on pull requests, type-checks each example, and runs the slow tests
+(`npm run test:slow`) once per OS on Linux, Windows and macOS.
 
 ## Tests
 
@@ -52,6 +53,7 @@ All tests live in `packages/cli/test/`.
 ```bash
 npm test
 BAYAAN_SLOW_TESTS=1 npm test
+npm run test:slow                                     # only the slow files, one at a time
 cd packages/cli && npx vitest run test/diff.test.ts    # one file
 ```
 
