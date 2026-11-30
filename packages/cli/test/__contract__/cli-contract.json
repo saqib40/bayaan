@@ -58,6 +58,7 @@
     "",
     "Commands:",
     "  doctor                     Check Node, ffmpeg/ffprobe and Remotion availability",
+    "  init [options]             Install the bayaan agent skills into this project and add .gitignore entries",
     "  zoom [options] <video>     Re-extract one time range at high fps with a motion contact sheet and frame-difference",
     "                             strip",
     "  analyze [options] <video>  Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats, palette)",
@@ -255,6 +256,244 @@
           "ffprobe",
           "filters",
           "remotion"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "init",
+      "description": "Install the bayaan agent skills into this project and add .gitignore entries",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--agents <list>",
+          "long": "--agents",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else prompt, else all)"
+        },
+        {
+          "flags": "--dir <project>",
+          "long": "--dir",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        },
+        {
+          "flags": "--yes",
+          "long": "--yes",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "never prompt: use detected agents, else all"
+        }
+      ],
+      "help": [
+        "Usage: bayaan init [options]",
+        "",
+        "Install the bayaan agent skills into this project and add .gitignore entries",
+        "",
+        "Options:",
+        "  --agents <list>  comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else",
+        "                   prompt, else all)",
+        "  --dir <project>  project directory (default: current directory)",
+        "  --yes            never prompt: use detected agents, else all",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "directory": {
+            "type": "string"
+          },
+          "selection": {
+            "type": "string",
+            "enum": [
+              "flag",
+              "detected",
+              "prompt",
+              "default"
+            ]
+          },
+          "detected": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "copilot",
+                "cursor",
+                "opencode",
+                "cursor-rules"
+              ]
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "copilot",
+                    "cursor",
+                    "opencode",
+                    "cursor-rules"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "directory": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "directory"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agent": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "copilot",
+                    "cursor",
+                    "opencode",
+                    "cursor-rules"
+                  ]
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "created",
+                    "updated",
+                    "unchanged"
+                  ]
+                }
+              },
+              "required": [
+                "agent",
+                "skill",
+                "path",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "gitignore": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "updated",
+                  "unchanged"
+                ]
+              },
+              "added": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "path",
+              "status",
+              "added"
+            ],
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updated": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "unchanged": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "created",
+              "updated",
+              "unchanged"
+            ],
+            "additionalProperties": false
+          },
+          "nextSteps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "directory",
+          "selection",
+          "detected",
+          "agents",
+          "skills",
+          "files",
+          "gitignore",
+          "summary",
+          "nextSteps"
         ],
         "additionalProperties": false
       }

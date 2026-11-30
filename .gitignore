@@ -10,3 +10,4 @@ dist/
 .beads-credential-key
 .beads/proxieddb/
 .test-tmp/
+packages/cli/skills/

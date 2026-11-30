@@ -4,6 +4,7 @@ import { createProgram } from '../../src/cli.js';
 import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
+import { initResultSchema } from '../../src/commands/init.js';
 import { newResultSchema } from '../../src/commands/new.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
 import { zoomResultSchema } from '../../src/commands/zoom.js';
@@ -12,6 +13,7 @@ import { checkResultSchema, diffResultSchema } from '../../src/diff/schemas.js';
 /** The `--json` result schema printed by each command on success. Every command must be listed. */
 export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   doctor: doctorReportSchema,
+  init: initResultSchema,
   zoom: zoomResultSchema,
   analyze: analyzeResultSchema,
   new: newResultSchema,

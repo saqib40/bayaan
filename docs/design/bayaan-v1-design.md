@@ -114,7 +114,7 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 
 ### Skill installation
 
-`bayaan init` detects or prompts for the agents in use and copies the same `SKILL.md` sources to each agent's project-level skills location (`.claude/skills/`, `.github/skills/`, `.cursor/skills/` with a rules fallback, `.opencode/skills/`). Re-running `init` updates skills in place and is idempotent.
+`bayaan init` detects (from project markers) or prompts for the agents in use and copies the same `SKILL.md` sources, with their `references/`, to each agent's project-level skills location (`.claude/skills/`, `.github/skills/`, `.cursor/skills/`, `.opencode/skills/`); `--agents cursor-rules` is an opt-in fallback for Cursor versions before Agent Skills support, writing `.cursor/rules/<name>.mdc` rules. Re-running `init` updates skills in place and is idempotent: it only writes inside `bayaan-*` skill folders and never deletes files. The skills ship in the npm package (copied from the repo-root `skills/` at `prepack`).
 
 ## Interfaces & contracts
 
@@ -123,7 +123,7 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 | Command | Behavior |
 |---|---|
 | `bayaan doctor` | Reports Node, ffmpeg/ffprobe source and capabilities, Remotion presence |
-| `bayaan init [--agents ...]` | Installs skills and `.gitignore` entries |
+| `bayaan init [--agents <list>] [--dir <project>] [--yes]` | Installs skills for the detected/prompted/listed agents and appends the `.gitignore` entries of the `new` scaffold; reports created/updated/unchanged per file |
 | `bayaan analyze <video> [--fps 4] [--name]` | Produces the reference workspace described above |
 | `bayaan zoom <video> --from <s> --to <s> [--fps 30] [--out <dir>]` | High-fps extraction of one range with motion aids: timestamp-named frames, labelled motion sheet (labels need ffmpeg `drawtext`), frame-difference strip, and `meta.json` with per-frame motion energy |
 | `bayaan new [dir] --from-ref <name> [--force]` | Scaffolds Remotion (from `packages/cli/templates/remotion`): `timeline.ts` as single source of timing truth (per-scene frames plus `refRange` seconds, beats in frames), `theme.ts` from the palette, one scene stub per detected cut, reference audio extracted to `public/audio/` and wired, fps and resolution matched. `dir` defaults to the cwd. The reference is read from `<dir>/.bayaan/reference/<name>/`, else copied there from `./.bayaan/reference/<name>/`. Refuses a non-empty `dir` (ignoring `.bayaan/`, `.git/`) without `--force`; never runs `npm install`; prints the Remotion license notice |

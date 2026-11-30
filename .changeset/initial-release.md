@@ -2,4 +2,4 @@
 "bayaan": minor
 ---
 
-Initial release (0.1.0): `doctor`, `analyze`, `zoom`, `new`, `render-range`, `diff` and `check` commands with `--json` output, bundled ffmpeg/ffprobe fallback and a Remotion project template.
+Initial release (0.1.0): `doctor`, `init`, `analyze`, `zoom`, `new`, `render-range`, `diff` and `check` commands with `--json` output, bundled ffmpeg/ffprobe fallback, a Remotion project template, and agent skills installed by `bayaan init` for Claude Code, GitHub Copilot, Cursor and OpenCode.

@@ -7,7 +7,9 @@ import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, t
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
+import { runInit, type InitOptions } from './commands/init.js';
 import { runNew } from './commands/new.js';
+import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
 import { BayaanError, ExitCode } from './errors.js';
@@ -43,6 +45,22 @@ export function createProgram(): Command {
       process.exitCode = await runDoctor(output, {
         resolve: { exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }) },
       });
+    });
+
+  program
+    .command('init')
+    .description('Install the bayaan agent skills into this project and add .gitignore entries')
+    .option('--agents <list>', `comma-separated agents: ${AGENT_IDS.join(', ')}, all (default: detected, else prompt, else all)`)
+    .option('--dir <project>', 'project directory (default: current directory)')
+    .option('--yes', 'never prompt: use detected agents, else all')
+    .addHelpText(
+      'after',
+      '\nSkill locations: ' +
+        AGENT_IDS.map((agent) => `${agent} → ${agentTarget(agent).dir}/`).join(', ') +
+        '.\nRe-running updates bayaan-* skills in place; other files are never touched or deleted.',
+    )
+    .action(async (options: InitOptions, command: Command) => {
+      process.exitCode = await runInit(outputFor(command), options);
     });
 
   program

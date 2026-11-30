@@ -53,6 +53,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build && node scripts/pack-skills.mjs",
+    "postpack": "node scripts/pack-skills.mjs --clean",
     "pretest": "npm run build",
     "test": "vitest run",
     "contract:update": "node scripts/update-contract.mjs"

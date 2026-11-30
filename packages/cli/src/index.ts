@@ -16,6 +16,39 @@ export {
 export { createExec, exec, formatCommand, type ExecFn, type ExecResult, type SpawnFn } from './ffmpeg/run.js';
 export { createOutput, type Output } from './output.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
+export {
+  initProject,
+  runInit,
+  initResultSchema,
+  parseAgentAnswer,
+  type InitOptions,
+  type InitResult,
+  type InitDeps,
+  type AgentPrompt,
+} from './commands/init.js';
+export {
+  AGENT_TARGETS,
+  AGENT_IDS,
+  DEFAULT_AGENTS,
+  agentTarget,
+  parseAgentList,
+  detectAgents,
+  type AgentId,
+  type AgentTarget,
+} from './init/agents.js';
+export {
+  resolveSkillsDir,
+  loadSkills,
+  planSkillFiles,
+  skillToCursorRule,
+  parseSkillMarkdown,
+  writeIfChanged,
+  SKILL_PREFIX,
+  type SkillSource,
+  type PlannedFile,
+  type FileStatus,
+} from './init/skills.js';
+export { ensureGitignore, GITIGNORE_ENTRIES, type GitignoreResult } from './init/gitignore.js';
 export { zoom, runZoom, zoomMetaSchema, zoomResultSchema, type ZoomMeta, type ZoomResult, type ZoomOptions } from './commands/zoom.js';
 export {
   analyzeVideo,
