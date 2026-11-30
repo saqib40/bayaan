@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
+import { runAnalyze } from './commands/analyze.js';
 import { runDoctor } from './commands/doctor.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
 import { BayaanError, ExitCode } from './errors.js';
@@ -49,6 +50,21 @@ export function createProgram(): Command {
     .option('--out <dir>', 'output directory (default: .bayaan/zoom/<from>-<to>@<fps>)')
     .action(async (video: string, options: ZoomOptions, command: Command) => {
       process.exitCode = await runZoom(video, options, outputFor(command));
+    });
+
+  program
+    .command('analyze')
+    .description('Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats, palette)')
+    .argument('<video>', 'path to the reference video')
+    .option('--fps <fps>', 'frames per second to extract', '4')
+    .option('--name <name>', 'reference name (default: slug of the file name)')
+    .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
+    .action(async (video: string, options: { fps: string; name?: string; sceneThreshold: string }, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runAnalyze(output, video, options, {
+        exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
+      });
     });
 
   return program;

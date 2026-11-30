@@ -1,0 +1,39 @@
+import path from 'node:path';
+
+/** Name of the Bayaan workspace directory at the project root. */
+export const WORKSPACE_DIR = '.bayaan';
+
+export function workspaceRoot(cwd: string = process.cwd()): string {
+  return path.join(cwd, WORKSPACE_DIR);
+}
+
+/** `.bayaan/reference/<name>/` for an analyzed reference video. `name` must already be a slug. */
+export function referenceDir(name: string, cwd: string = process.cwd()): string {
+  return path.join(workspaceRoot(cwd), 'reference', name);
+}
+
+/**
+ * Converts arbitrary text (e.g. a video file name) into a filesystem-safe slug:
+ * lowercase ASCII letters, digits and single hyphens. Returns '' when nothing usable remains.
+ */
+export function slugify(text: string, maxLength = 64): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, maxLength)
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Default reference name for a video path: the slug of its file name without extension. */
+export function referenceNameFor(videoPath: string): string {
+  const base = path.basename(videoPath, path.extname(videoPath));
+  return slugify(base) || 'reference';
+}
+
+/** Path relative to `cwd` with forward slashes, for stable human/JSON output across platforms. */
+export function displayPath(target: string, cwd: string = process.cwd()): string {
+  const relative = path.relative(cwd, target);
+  return (relative === '' ? '.' : relative).split(path.sep).join('/');
+}

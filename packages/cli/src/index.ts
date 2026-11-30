@@ -17,3 +17,23 @@ export { createExec, exec, formatCommand, type ExecFn, type ExecResult, type Spa
 export { createOutput, type Output } from './output.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
 export { zoom, runZoom, zoomMetaSchema, zoomResultSchema, type ZoomMeta, type ZoomResult, type ZoomOptions } from './commands/zoom.js';
+export {
+  analyzeVideo,
+  runAnalyze,
+  analyzeOptionsSchema,
+  analyzeResultSchema,
+  metaFileSchema,
+  type AnalyzeOptions,
+  type AnalyzeResult,
+  type MetaFile,
+} from './commands/analyze.js';
+export { parseSceneCuts, buildScenes, detectScenes, scenesFileSchema, type Scene, type SceneCut, type ScenesFile } from './analysis/scenes.js';
+export { parseEnvelope, pickOnsets, estimateBpm, detectBeats, beatsFileSchema, type Beat, type BeatsFile, type EnvelopePoint } from './analysis/beats.js';
+export { dominantColors, buildPalette, sampleFrames, paletteFileSchema, type PaletteColor, type PaletteFile, type SampledFrame } from './analysis/palette.js';
+export { parseProbeOutput, parseFrameRate, probeMedia, mediaInfoSchema, type MediaInfo } from './media/probe.js';
+export { parseMetadataPrint, type MetadataFrame } from './media/metadata.js';
+export { extractFrames, type ExtractFramesOptions, type ExtractedFrame } from './media/frames.js';
+export { buildContactSheet, contactSheetLayout, type ContactSheetLayout, type ContactSheetOptions } from './media/contact-sheet.js';
+export { formatTimestamp, frameFileName, parseFrameFileName, roundSeconds } from './media/time.js';
+export { runFfmpeg, type MediaTools } from './media/tools.js';
+export { WORKSPACE_DIR, workspaceRoot, referenceDir, referenceNameFor, slugify, displayPath } from './workspace.js';
