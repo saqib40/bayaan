@@ -1,0 +1,174 @@
+<!-- markdownlint-disable MD013 -->
+# Reference-to-Remotion toolkit — Bayaan v1
+
+Status: Approved
+Upstream: none (personal open-source project)
+
+## Authority & change management
+
+This document is authoritative for the v1 scope, CLI surface, workspace layout, and skill set. Order of updates: this spec → `docs/cli-reference.md` → code → tests. Skill content under `skills/` must stay consistent with the workflow described here.
+
+## Overview
+
+Bayaan turns a reference video into a brand's own Remotion video that inherits the reference's pacing, cuts, and motion feel without copying its content. It is distilled from a workflow used across roughly ten hand-built ads: break the reference into frames with ffmpeg at a chosen fps, have a coding agent study them, write a brief, recreate the video 1:1 in Remotion as a checkpoint, then improvise.
+
+The most expensive step today is the repair loop. When a time range of the render drifts from the reference, the author manually asks the agent to re-extract that range at a higher fps so it can understand the motion more deeply, then fix and re-check. Bayaan makes that loop a first-class, deterministic tool.
+
+Glossary:
+
+| Term | Meaning |
+|---|---|
+| Reference | A third-party video used as stylistic inspiration. Never redistributed. |
+| Recreation | A 1:1-timed Remotion composition matching the reference structure, committed as a checkpoint. |
+| Range | A `[from, to]` time window in seconds, shared by reference and render because v1 timing is 1:1. |
+| Zoom | High-fps re-extraction of a single range for deep analysis. |
+| Drift | Measured structural difference between reference and render over a range. |
+
+## Context & ownership
+
+| Artifact | Role | Notes |
+|---|---|---|
+| `packages/cli` | `bayaan` npm package and binary | TypeScript, ESM, Node 20+ |
+| `skills/` | Agent Skills sources (`SKILL.md`) | Installed into projects by `bayaan init` |
+| `examples/` | Recipes derived from the `nayaab-ads` repository | No third-party reference media |
+| `docs/` | Quickstart, CLI reference, workflow guide, licensing notes | |
+
+## Goals
+
+- A deterministic CLI (no LLM calls) that analyzes a reference, scaffolds a Remotion project, and diffs render against reference by time range.
+- Agent skills that teach Claude Code, GitHub Copilot, Cursor, and OpenCode the end-to-end workflow, with the repair loop at its core.
+- Works out of the box on Windows and macOS (x64 and arm64) and Linux without a manual ffmpeg install.
+- Free and open source (MIT).
+
+## Non-goals
+
+- A built-in LLM agent for developers without a coding agent. Planned for phase 2 as `bayaan make` with a bring-your-own API key.
+- A local web UI for non-technical creators. Planned for phase 3.
+- Any hosted service, account system, or telemetry.
+- Bundling, downloading, or uploading reference media.
+- Remapped (non-1:1) timing diffs. v1 assumes the recreation shares the reference timeline.
+
+## Rejected approaches
+
+| Approach | Reason rejected |
+|---|---|
+| Skills only, no CLI | Agents re-invent ffmpeg incantations each time; results are inconsistent and hard to diff. Deterministic tools make the skills short and reliable. |
+| CLI with built-in LLM in v1 | Widens scope to model/provider handling before the core loop is proven. Deferred to phase 2. |
+| Hosted SaaS | Conflicts with the open-source, local-only stance and reference-media copyright concerns. |
+| Requiring a system ffmpeg | Too much friction on Windows and macOS for the target audience. |
+| SSIM as the primary drift signal | Recreations intentionally differ in content, so pixel similarity is noisy. Structural signals rank better. |
+| Duplicating Remotion coding guidance in Bayaan skills | The official `remotion-best-practices` skill already covers it; Bayaan skills defer to it. |
+
+## Intended behavior / functional design
+
+### Workflow
+
+```mermaid
+flowchart LR
+  A[bayaan analyze] --> B[Agent writes style spec + brief]
+  B --> C[bayaan new]
+  C --> D[Agent recreates 1:1]
+  D --> E[bayaan check]
+  E -->|worst range| F[bayaan zoom]
+  F --> G[Agent fixes scene]
+  G --> H[bayaan diff on range]
+  H -->|still drifting| F
+  H -->|under threshold| E
+  E -->|all ranges OK| I[Commit recreation checkpoint]
+  I --> J[Agent improvises with brand remap]
+```
+
+### Workspace
+
+All commands read and write `.bayaan/` at the project root. `bayaan init` adds `.bayaan/` and common reference media patterns to `.gitignore`.
+
+| Path | Contents |
+|---|---|
+| `.bayaan/reference/<name>/meta.json` | ffprobe metadata: duration, fps, resolution, audio streams |
+| `.bayaan/reference/<name>/frames/<fps>/` | Extracted frames, timestamp-named |
+| `.bayaan/reference/<name>/scenes.json` | Detected cuts with timestamps and scores |
+| `.bayaan/reference/<name>/beats.json` | Audio onset times from an energy envelope |
+| `.bayaan/reference/<name>/palette.json` | Dominant colors per scene |
+| `.bayaan/reference/<name>/contact-sheet.jpg` | One-image overview of the whole reference |
+| `.bayaan/zoom/<from>-<to>@<fps>/` | High-fps frames, motion contact sheet, frame-difference strip |
+| `.bayaan/diffs/<from>-<to>/` | Side-by-side grid, `metrics.json`, `report.md` |
+| `.bayaan/brief.md`, `.bayaan/timeline.json` | Agent-authored brief and scene-to-range mapping |
+
+### Diff signals
+
+Ranking of drifting ranges uses structural signals first: cut-time offsets between reference and render, motion-energy curves (mean absolute frame difference over time), and luminance/palette rhythm per scene. SSIM per frame is reported as a secondary signal. `report.md` is written for an agent to read: ranked ranges, numeric deltas, and paths to the side-by-side images. Thresholds are calibrated against the existing projects in the `nayaab-ads` repository.
+
+### ffmpeg resolution
+
+Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, then a system binary if `bayaan doctor` confirms the required filters, then the binaries from the `ffmpeg-static` and `ffprobe-static` dependencies.
+
+### Skill installation
+
+`bayaan init` detects or prompts for the agents in use and copies the same `SKILL.md` sources to each agent's project-level skills location (`.claude/skills/`, `.github/skills/`, `.cursor/skills/` with a rules fallback, `.opencode/skills/`). Re-running `init` updates skills in place and is idempotent.
+
+## Interfaces & contracts
+
+### CLI commands
+
+| Command | Behavior |
+|---|---|
+| `bayaan doctor` | Reports Node, ffmpeg/ffprobe source and capabilities, Remotion presence |
+| `bayaan init [--agents ...]` | Installs skills and `.gitignore` entries |
+| `bayaan analyze <video> [--fps 4] [--name]` | Produces the reference workspace described above |
+| `bayaan zoom <video> --from <s> --to <s> [--fps 30]` | High-fps extraction of one range with motion aids |
+| `bayaan new [dir] --from-ref <name>` | Scaffolds Remotion: `timeline.ts` as single source of timing truth, `theme.ts`, one scene stub per detected cut, reference audio wired, fps and resolution matched |
+| `bayaan render-range --from <s> --to <s> [--fps]` | Renders only the needed frames of the composition via Remotion |
+| `bayaan diff --from <s> --to <s> [--fps]` | Range diff with side-by-side grid, metrics, and report |
+| `bayaan check [--window <s>]` | Whole-video coarse diff that ranks ranges by drift |
+
+All commands accept `--json` for machine-readable output and `--verbose` for underlying ffmpeg commands. Exit codes: `0` success, `1` usage error, `2` missing dependency, `3` drift above threshold (for `check` and `diff`).
+
+### Skills
+
+| Skill | Purpose |
+|---|---|
+| `bayaan-workflow` | End-to-end process and phase gates, including committing the 1:1 recreation before improvising |
+| `bayaan-analyze` | Reading frames, cuts, and beats; writing a style spec covering type, motion, transitions, pacing |
+| `bayaan-repair-loop` | `check` → pick worst range → `zoom` → fix → `diff` until under threshold; never guess without zooming |
+| `bayaan-brand-remap` | Mapping brand assets and copy onto the reference structure into `brief.md` |
+
+## Security
+
+- Local-only: no network calls at runtime, no uploads, no telemetry. Reference media never leaves the machine.
+- Supply chain: ffmpeg binaries come from `ffmpeg-static` / `ffprobe-static`; versions are pinned and the lockfile committed. `doctor` prints which binary is in use. Users can override with `BAYAAN_FFMPEG`.
+- All ffmpeg invocations pass arguments as arrays, never via a shell, to avoid injection through file names.
+- npm releases are published from GitHub Actions with provenance.
+
+## Dependencies on teams or services
+
+- Remotion (rendering, project structure) and the official `remotion-best-practices` skill.
+- `ffmpeg-static`, `ffprobe-static`.
+- npm registry and GitHub Actions for release.
+
+## Implementation alignment notes
+
+Remaining work falls into: CLI foundation and ffmpeg wrapper; analysis commands; scaffolding; render and diff; skills and installer; examples; documentation; CI and release.
+
+## Known constraints
+
+- Remotion is free for individuals and companies of up to three people; larger companies need a Remotion company license. The README and `bayaan new` must state this.
+- `ffmpeg-static` binaries are GPL builds. Bayaan remains MIT because it depends on them rather than embedding them; third-party notices are documented.
+- Beat detection in v1 uses ffmpeg energy envelopes only, not a dedicated DSP library.
+- Agent skill locations differ and Cursor `SKILL.md` support is recent; the installer keeps a per-agent mapping with tests.
+
+## Resolved notes
+
+- Audience is all three groups (agent users, non-agent developers, creators), delivered in phases; v1 targets agent users.
+- Business model: fully open source.
+- v1 timing alignment is 1:1 between recreation and reference.
+- ffmpeg is bundled for Windows and macOS (and Linux) rather than required as a system install.
+- npm name `bayaan` was unclaimed at planning time.
+
+## Open questions
+
+- Default drift thresholds, pending calibration on existing projects.
+- Whether Cursor needs a `.cursor/rules` fallback in practice or native `SKILL.md` support suffices.
+
+## References
+
+- `nayaab-ads` repository: example projects, including `joona-ad/joona-launch-video-brief.md` (brief template) and `2-viceland-inspired/skills/remotion-best-practices`.
