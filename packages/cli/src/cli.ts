@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { runDoctor } from './commands/doctor.js';
+import { runZoom, type ZoomOptions } from './commands/zoom.js';
 import { BayaanError, ExitCode } from './errors.js';
 import { createExec } from './ffmpeg/run.js';
 import { createOutput, type Output } from './output.js';
@@ -36,6 +37,18 @@ export function createProgram(): Command {
       process.exitCode = await runDoctor(output, {
         resolve: { exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }) },
       });
+    });
+
+  program
+    .command('zoom')
+    .description('Re-extract one time range at high fps with a motion contact sheet and frame-difference strip')
+    .argument('<video>', 'reference video file')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds')
+    .option('--fps <fps>', 'extraction frame rate (1-120)', '30')
+    .option('--out <dir>', 'output directory (default: .bayaan/zoom/<from>-<to>@<fps>)')
+    .action(async (video: string, options: ZoomOptions, command: Command) => {
+      process.exitCode = await runZoom(video, options, outputFor(command));
     });
 
   return program;

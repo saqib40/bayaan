@@ -16,3 +16,4 @@ export {
 export { createExec, exec, formatCommand, type ExecFn, type ExecResult, type SpawnFn } from './ffmpeg/run.js';
 export { createOutput, type Output } from './output.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
+export { zoom, runZoom, zoomMetaSchema, zoomResultSchema, type ZoomMeta, type ZoomResult, type ZoomOptions } from './commands/zoom.js';

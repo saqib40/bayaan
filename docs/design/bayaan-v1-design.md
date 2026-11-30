@@ -115,7 +115,7 @@ Binary lookup order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` environment variables, t
 | `bayaan doctor` | Reports Node, ffmpeg/ffprobe source and capabilities, Remotion presence |
 | `bayaan init [--agents ...]` | Installs skills and `.gitignore` entries |
 | `bayaan analyze <video> [--fps 4] [--name]` | Produces the reference workspace described above |
-| `bayaan zoom <video> --from <s> --to <s> [--fps 30]` | High-fps extraction of one range with motion aids |
+| `bayaan zoom <video> --from <s> --to <s> [--fps 30] [--out <dir>]` | High-fps extraction of one range with motion aids: timestamp-named frames, labelled motion sheet (labels need ffmpeg `drawtext`), frame-difference strip, and `meta.json` with per-frame motion energy |
 | `bayaan new [dir] --from-ref <name>` | Scaffolds Remotion: `timeline.ts` as single source of timing truth, `theme.ts`, one scene stub per detected cut, reference audio wired, fps and resolution matched |
 | `bayaan render-range --from <s> --to <s> [--fps]` | Renders only the needed frames of the composition via Remotion |
 | `bayaan diff --from <s> --to <s> [--fps]` | Range diff with side-by-side grid, metrics, and report |
