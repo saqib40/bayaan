@@ -37,6 +37,30 @@ export {
   type NewOptions,
   type NewResult,
 } from './commands/new.js';
+export {
+  renderRange,
+  runRenderRange,
+  renderRangeMetaSchema,
+  renderRangeResultSchema,
+  DEFAULT_ENTRY,
+  type RenderRangeOptions,
+  type RenderRangeDeps,
+  type RenderRangeMeta,
+  type RenderRangeResult,
+} from './commands/render-range.js';
+export {
+  planRenderFrames,
+  compositionFrameAt,
+  validateRenderRange,
+  renderDirName,
+  frameSelection,
+  parseCompositions,
+  selectComposition,
+  type CompositionInfo,
+  type PlannedFrame,
+  type RenderRange,
+} from './render/range.js';
+export { resolveRemotionCli, renderArgs, compositionsArgs, type RemotionCli, type RemotionCliLookup } from './render/remotion.js';
 export { buildTimeline, compositionFps, sceneId, type Timeline, type TimelineScene } from './scaffold/timeline.js';
 export {
   renderTemplate,

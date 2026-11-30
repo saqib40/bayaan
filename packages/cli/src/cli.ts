@@ -5,6 +5,7 @@ import { Command, CommanderError } from 'commander';
 import { runAnalyze } from './commands/analyze.js';
 import { runDoctor } from './commands/doctor.js';
 import { runNew } from './commands/new.js';
+import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
 import { BayaanError, ExitCode } from './errors.js';
 import { createExec } from './ffmpeg/run.js';
@@ -27,7 +28,7 @@ export function createProgram(): Command {
     .description('Turn a reference video into your own Remotion video.')
     .version(VERSION)
     .option('--json', 'print machine-readable JSON output')
-    .option('--verbose', 'log underlying ffmpeg/ffprobe commands to stderr')
+    .option('--verbose', 'log underlying ffmpeg/ffprobe/remotion commands to stderr')
     .exitOverride();
 
   program
@@ -85,6 +86,24 @@ export function createProgram(): Command {
       process.exitCode = await runNew(output, dir, options, {
         exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
       });
+    });
+
+  program
+    .command('render-range')
+    .description('Render only the frames of a Remotion composition needed to sample one time range')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds (exclusive)')
+    .option('--fps <fps>', 'sampling frame rate (default: the composition fps)')
+    .option('--composition <id>', 'composition id (required when the project registers several)')
+    .option('--entry <file>', 'Remotion entry point, relative to the project', 'src/index.ts')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .addHelpText(
+      'after',
+      '\nFrames are written to <project>/.bayaan/renders/<from>-<to>@<fps>/ with the same timestamp names as\n' +
+        '`bayaan analyze` frames (e.g. t000012.250.jpg), plus a meta.json. Requires `npm install` in the project.',
+    )
+    .action(async (options: RenderRangeOptions, command: Command) => {
+      process.exitCode = await runRenderRange(options, outputFor(command));
     });
 
   return program;
