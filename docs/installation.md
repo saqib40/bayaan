@@ -3,6 +3,7 @@
 Bayaan is available as a source preview on [GitHub](https://github.com/saqib40/bayaan).
 It has not been published to npm. Do not use the unqualified `npx bayaan` or `npm install -g bayaan` commands
 until an official npm release is announced.
+Automated npm releases are paused; source installation does not publish anything.
 
 ## Install from source
 
