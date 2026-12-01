@@ -14,7 +14,8 @@ not `npx bayaan` or an unrelated registry package.
 Short excerpts from projects built with the Remotion + ffmpeg workflow behind Bayaan. These earlier projects
 inspired the toolkit; they are not one-command Bayaan outputs.
 
-Click any preview to watch the full rendered MP4. All ten projects have a full video and source link.
+Click any preview to open its full MP4 on GitHub, then use **Download raw file** to watch it locally.
+All ten projects have a full video and source link.
 
 | Preview | Preview |
 |---|---|
