@@ -221,7 +221,7 @@ describe('ensureGitignore', () => {
 
   it('matches the entries the `bayaan new` scaffold ignores', () => {
     const template = readFileSync(path.join(packageDir, 'templates/remotion/gitignore.tmpl'), 'utf8');
-    const bayaanLines = template.split('\n').filter((line) => line.startsWith('.bayaan/') || line.startsWith('public/audio/'));
+    const bayaanLines = template.split(/\r?\n/).filter((line) => line.startsWith('.bayaan/') || line.startsWith('public/audio/'));
 
     expect([...GITIGNORE_ENTRIES].sort()).toEqual(bayaanLines.sort());
   });

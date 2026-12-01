@@ -18,7 +18,7 @@ function markdownFiles(dir: string): string[] {
 
 /** Parses the `---` frontmatter of a SKILL.md, allowing only single-line `key: value` plain YAML scalars. */
 function parseFrontmatter(source: string): Record<string, string> {
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(source);
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(source.replace(/\r\n/g, '\n'));
   if (!match) throw new Error('missing --- frontmatter block at the top of the file');
   const fields: Record<string, string> = {};
   for (const line of (match[1] as string).split('\n')) {
@@ -82,7 +82,7 @@ describe('skills', () => {
       expect(name.length).toBeLessThanOrEqual(64);
       expect(frontmatter.description?.length ?? 0).toBeGreaterThan(0);
       expect((frontmatter.description as string).length).toBeLessThan(1024);
-      expect(source.slice(source.indexOf('\n---\n', 3) + 5).trim().length).toBeGreaterThan(0);
+      expect(source.replace(/\r\n/g, '\n').split('\n---\n').slice(1).join('\n---\n').trim().length).toBeGreaterThan(0);
     });
 
     it('only references existing reference files', () => {
@@ -126,8 +126,9 @@ const docFiles = [
   'packages/cli/README.md',
   ...markdownFiles(path.join(repoRoot, 'docs')).map((file) => path.relative(repoRoot, file)),
   'examples/README.md',
-  ...readdirSync(path.join(repoRoot, 'examples'))
-    .map((entry) => `examples/${entry}/README.md`)
+  ...readdirSync(path.join(repoRoot, 'examples'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `examples/${entry.name}/README.md`)
     .filter((file) => statSync(path.join(repoRoot, file), { throwIfNoEntry: false })?.isFile()),
 ].map((file) => file.split(path.sep).join('/'));
 
