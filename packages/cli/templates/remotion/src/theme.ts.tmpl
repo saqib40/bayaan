@@ -1,0 +1,20 @@
+import {Easing} from "remotion";
+import type {SceneId} from "./timeline";
+
+// Colours sampled from the __REFERENCE_NAME__ reference (palette.json), heaviest first.
+// Fonts and easing are placeholders: replace them once the style spec is written.
+export const palette: readonly string[] = [__PALETTE__];
+
+export const scenePalettes: Record<SceneId, readonly string[]> = {
+__SCENE_PALETTES__
+};
+
+export const theme = {
+  background: "__BACKGROUND__",
+  foreground: "__FOREGROUND__",
+  accent: "__ACCENT__",
+  display: "Inter, Helvetica, Arial, sans-serif",
+  sans: "Inter, Helvetica, Arial, sans-serif",
+  ease: Easing.bezier(0.22, 1, 0.36, 1),
+  exitEase: Easing.in(Easing.cubic),
+};

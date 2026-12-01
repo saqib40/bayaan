@@ -1,0 +1,327 @@
+# CLI reference
+
+Every `bayaan` command, its options, what it writes and how it exits. This page mirrors
+`bayaan <command> --help`; the CLI contract snapshot (`packages/cli/test/__contract__/cli-contract.json`) is the
+machine-checked source of truth.
+
+```text
+bayaan [--json] [--verbose] <command> [options]
+```
+
+## Global options
+
+| Option | Meaning |
+|---|---|
+| `--json` | Print one machine-readable JSON object on stdout instead of human output. Accepted before or after the command name. |
+| `--verbose` | Log the underlying ffmpeg/ffprobe/remotion commands to stderr. |
+| `-V`, `--version` | Print the version. |
+| `-h`, `--help` | Help for the program or a command (`bayaan diff --help`). |
+
+## Workspace
+
+Commands read and write `.bayaan/` in the current directory (or in `--project <dir>` / `--dir <project>` where a
+command has it). Run `analyze` and `zoom` where you keep the reference; run `render-range`, `diff` and `check` from
+the Remotion project root that `bayaan new` created (it gets its own copy of the reference in its `.bayaan/`).
+
+| Path | Written by |
+|---|---|
+| `.bayaan/reference/<name>/` | `analyze` (read by `new`, `diff`, `check`) |
+| `.bayaan/zoom/<from>-<to>@<fps>/` | `zoom` |
+| `.bayaan/renders/<from>-<to>@<fps>/` | `render-range` (also used internally by `diff` and `check`) |
+| `.bayaan/diffs/<from>-<to>@<fps>/` | `diff` |
+| `.bayaan/diffs/check/` | `check` |
+| `.bayaan/style-spec.md`, `.bayaan/brief.md` | your agent (skills), not the CLI |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success (for `diff` / `check`: drift at or under the threshold) |
+| `1` | Usage error: bad option or range, missing file or reference, non-empty target directory, a failed ffmpeg/Remotion run |
+| `2` | Missing dependency: no usable ffmpeg/ffprobe, a `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE` path that does not exist or run, or Remotion not installed in the project |
+| `3` | Drift above `--threshold` (`diff` and `check` only) |
+
+With `--json`, a failing command prints `{ "ok": false, "error": "<message>", "exitCode": <code> }` instead of
+its result. Without `--json`, errors go to stderr as `bayaan: <message>`.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `BAYAAN_FFMPEG` | Path to the ffmpeg binary to use. Must exist and run, otherwise exit 2. |
+| `BAYAAN_FFPROBE` | Path to the ffprobe binary to use. Same rules. |
+
+Without them, Bayaan uses a system ffmpeg/ffprobe on `PATH` that has the required filters, then the bundled
+binaries.
+
+---
+
+## `bayaan doctor`
+
+Check Node, ffmpeg/ffprobe and Remotion availability.
+
+```text
+bayaan doctor
+```
+
+No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
+source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`),
+and whether Remotion is installed in the current directory (only needed later, for `new` projects and
+`render-range`).
+
+- Writes: nothing.
+- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion }`.
+- Exit: `0` when Node, ffmpeg and ffprobe are usable; `2` otherwise (the message says how to fix it).
+
+```bash
+bayaan doctor
+bayaan doctor --json
+```
+
+## `bayaan init`
+
+Install the bayaan agent skills into this project and add `.gitignore` entries.
+
+```text
+bayaan init [--agents <list>] [--dir <project>] [--yes]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--agents <list>` | detected, else prompt, else all | Comma-separated: `claude`, `copilot`, `cursor`, `opencode`, `cursor-rules`, `all` |
+| `--dir <project>` | current directory | Project directory |
+| `--yes` | | Never prompt: use the detected agents, else all |
+
+Agent selection: `--agents`, else agents detected from project markers, else an interactive prompt (TTY only,
+never with `--yes` or `--json`), else all four skill agents. `cursor-rules` is opt-in only.
+
+- Writes the `bayaan-*` skills to `.claude/skills/`, `.github/skills/`, `.cursor/skills/`, `.opencode/skills/`, or
+  `.cursor/rules/<name>.mdc` (with references under `.cursor/rules/<name>/references/`) for `cursor-rules`.
+- Appends the scaffold's ignore entries to `.gitignore` once (frames, zoom, diffs, renders, contact sheets,
+  `public/audio/reference.*`) plus a reminder to ignore your reference videos.
+- Re-running updates `bayaan-*` skills in place; it never touches other files and never deletes anything. Each
+  file is reported as created, updated or unchanged.
+- `--json`: `{ ok, directory, selection, detected, agents, skills, files, gitignore, summary, nextSteps }`.
+- Exit: `0`; `1` for an unknown agent name.
+
+```bash
+bayaan init
+bayaan init --agents claude,copilot --yes
+bayaan init --agents cursor-rules --dir ../my-video
+```
+
+## `bayaan analyze`
+
+Analyze a reference video into `.bayaan/reference/<name>/` (frames, scenes, beats, palette).
+
+```text
+bayaan analyze <video> [--fps <fps>] [--name <name>] [--scene-threshold <score>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<video>` | | Path to the reference video |
+| `--fps <fps>` | `4` | Frames per second to extract |
+| `--name <name>` | slug of the file name | Reference name |
+| `--scene-threshold <score>` | `0.3` | Scene-change score (0-1) above which a cut is detected |
+
+Writes `.bayaan/reference/<name>/`:
+
+| File | Contents |
+|---|---|
+| `meta.json` | ffprobe metadata: duration, fps, resolution, audio streams, and `source` (the video path, used by `zoom`, `diff`, `check`) |
+| `frames/<fps>/tSSSSSS.mmm.jpg` | Frames named by timestamp (`t000012.250.jpg` = 12.25 s). Re-running replaces all frames. |
+| `scenes.json` | `cuts[]` (`time`, `score`) and `scenes[]` (`index`, `start`, `end`, `duration`, `cutScore`) |
+| `beats.json` | `bpm` estimate and `beats[]` (`time`, `strength`) from an audio energy envelope |
+| `palette.json` | Overall and per-scene dominant colors |
+| `contact-sheet.jpg` | One-image overview of the whole reference |
+
+- `--json`: `{ ok, name, video, directory, meta, files, counts, analysisFps, sceneThreshold, bpm }`.
+- Exit: `0`; `1` for a bad option or unreadable video; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan analyze ref.mp4
+bayaan analyze ~/refs/launch.mp4 --name launch --fps 8
+bayaan analyze ~/refs/launch.mp4 --name launch-weak --fps 1 --scene-threshold 0.2
+```
+
+## `bayaan zoom`
+
+Re-extract one time range at high fps with a motion contact sheet and frame-difference strip.
+
+```text
+bayaan zoom <video> --from <seconds> --to <seconds> [--fps <fps>] [--out <dir>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<video>` | | Reference video file (`source` in `meta.json`) |
+| `--from <seconds>` | | Range start |
+| `--to <seconds>` | | Range end |
+| `--fps <fps>` | `30` | Extraction frame rate (1-120) |
+| `--out <dir>` | `.bayaan/zoom/<from>-<to>@<fps>` | Output directory |
+
+Writes to the output directory:
+
+| File | Contents |
+|---|---|
+| `frames/SSSSS.mmm.jpg` | Timestamp-named frames (`00012.033.jpg` = 12.033 s) |
+| `motion-sheet.jpg` | Contact sheet of the range, labelled with timestamps when ffmpeg has `drawtext` |
+| `diff-strip.jpg` | Frame-difference strip: bright = motion between consecutive frames |
+| `meta.json` | Range, fps, frame list and per-frame motion `energy` |
+
+- A range past the end of the video is an error; a range that extracts many frames prints a warning on stderr.
+  Keep ranges short (0.5 to 3 s).
+- `--json`: `{ ok, video, outDir, range, fps, frameCount, expectedFrameCount, labels, files, peak, warnings }`.
+- Exit: `0`; `1` for an invalid range; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan zoom ref.mp4 --from 6.5 --to 7.5
+bayaan zoom ref.mp4 --from 23 --to 23.8 --fps 60
+```
+
+## `bayaan new`
+
+Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference.
+
+```text
+bayaan new [dir] --from-ref <name> [--force]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `[dir]` | current directory | Project directory |
+| `--from-ref <name>` | | Reference analyzed with `bayaan analyze` (`.bayaan/reference/<name>`) |
+| `--force` | | Scaffold into a non-empty directory, overwriting generated files |
+
+The reference is read from `<dir>/.bayaan/reference/<name>/` if present; otherwise it is copied there from
+`./.bayaan/reference/<name>/` so the project is self-contained.
+
+Writes into `<dir>`:
+
+| File | Contents |
+|---|---|
+| `package.json`, `tsconfig.json`, `remotion.config.ts`, `.gitignore`, `README.md` | Remotion project with pinned versions |
+| `src/index.ts`, `src/Root.tsx`, `src/Main.tsx` | Composition registered at the reference's fps, size and duration |
+| `src/timeline.ts` | Single source of timing truth: per-scene `from`, `durationInFrames` and reference `refRange` (seconds), plus `beats` in frames |
+| `src/theme.ts` | Palette from `palette.json` |
+| `src/scenes/SceneNN.tsx` | One stub per detected scene, naming its reference range and frames |
+| `public/audio/reference.*` | The reference audio track, wired as a timing guide (git-ignored) |
+
+- Refuses a non-empty `dir` (ignoring `.bayaan/` and `.git/`) unless `--force`. Never runs `npm install`.
+- Prints the Remotion license notice (see [licensing](licensing.md)).
+- `--json`: `{ ok, directory, reference, composition, counts, audio, files, warnings, nextSteps, license }`.
+- Exit: `0`; `1` for a missing reference or non-empty directory; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan new video --from-ref ref
+cd video && npm install
+```
+
+## `bayaan render-range`
+
+Render only the frames of a Remotion composition needed to sample one time range.
+
+```text
+bayaan render-range --from <seconds> --to <seconds> [--fps <fps>] [--composition <id>] [--entry <file>] [--project <dir>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--from <seconds>` | | Range start |
+| `--to <seconds>` | | Range end (exclusive) |
+| `--fps <fps>` | the composition fps | Sampling frame rate |
+| `--composition <id>` | | Composition id; required when the project registers several |
+| `--entry <file>` | `src/index.ts` | Remotion entry point, relative to the project |
+| `--project <dir>` | current directory | Remotion project directory |
+
+Uses the project's own `@remotion/cli` and renders only the needed frames in one call. The frame for timestamp
+`t` is the one on screen at `t`.
+
+- Writes `<project>/.bayaan/renders/<from>-<to>@<fps>/`: JPGs with the same timestamp names as `analyze` frames
+  (`t000012.250.jpg`) and a `meta.json` (composition, range, fps, strategy, Remotion version, frame list).
+- `--json`: `{ ok, project, entry, composition, range, fps, frameCount, renderedFrames, strategy, outDir, meta, frames }`.
+- Exit: `0`; `1` for an invalid range or composition; `2` when Remotion is not installed (run `npm install`).
+
+```bash
+bayaan render-range --from 6 --to 8 --fps 30
+```
+
+## `bayaan diff`
+
+Compare one time range of the render against the reference: side-by-side grids, `metrics.json` and `report.md`.
+
+```text
+bayaan diff --from <seconds> --to <seconds> [--fps <fps>] [--ref <name|video>] [--render <video>]
+            [--project <dir>] [--composition <id>] [--entry <file>] [--threshold <score>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--from <seconds>` | | Range start |
+| `--to <seconds>` | | Range end (exclusive) |
+| `--fps <fps>` | `10` | Sampling rate for the metrics and side-by-side pairs |
+| `--ref <name\|video>` | the only analyzed reference | Analyzed reference name (its `meta.json` records the source video) or a reference video file |
+| `--render <video>` | render from the project | An already-rendered video on the same timeline |
+| `--project <dir>` | current directory | Remotion project directory |
+| `--composition <id>` | | Composition id when rendering from the project |
+| `--entry <file>` | | Remotion entry point when rendering from the project |
+| `--threshold <score>` | `0.3` | Drift score (0-1) above which the command exits 3 |
+
+Without `--render`, the range is rendered from the project via `render-range` (needs `npm install` in the project).
+Drift score: 0 (identical structure) to 1; weights cuts 0.4, motion 0.4, luma 0.1, palette 0.05, SSIM 0.05.
+
+Writes `.bayaan/diffs/<from>-<to>@<fps>/`:
+
+| File | Contents |
+|---|---|
+| `report.md` | For the agent: verdict (OK / DRIFT), component scores, worst sub-windows, hints, cut table, images, next commands |
+| `metrics.json` | Same data plus per-sample series |
+| `grid-NN.jpg` | Side-by-side frames, reference left, render right |
+| `render.mp4` | The rendered clip, when rendered from the project |
+
+- `--json`: the `metrics.json` content plus `ok`, `outDir`, `files`.
+- Exit: `0` at or under the threshold; `3` above it; `1` / `2` as usual.
+
+```bash
+bayaan diff --from 6 --to 8
+bayaan diff --from 22.8 --to 25.2 --threshold 0.25
+bayaan diff --ref ref.mp4 --render out/video.mp4 --from 6 --to 8
+```
+
+## `bayaan check`
+
+Whole-video coarse diff that ranks sliding windows by drift.
+
+```text
+bayaan check [--window <seconds>] [--fps <fps>] [--top <n>] [--ref <name|video>] [--render <video>]
+             [--project <dir>] [--composition <id>] [--entry <file>] [--threshold <score>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--window <seconds>` | `2` | Window length; windows overlap by half |
+| `--fps <fps>` | `4` | Sampling rate of the drift signals |
+| `--top <n>` | `5` | Number of worst distinct windows to list |
+| `--ref <name\|video>` | the only analyzed reference | As for `diff` |
+| `--render <video>` | render the whole composition | As for `diff` |
+| `--project <dir>` | current directory | Remotion project directory |
+| `--composition <id>` | | Composition id when rendering from the project |
+| `--entry <file>` | | Remotion entry point when rendering from the project |
+| `--threshold <score>` | `0.35` | Window drift score (0-1) above which the command exits 3 |
+
+Both videos are measured once; windows are scored from those signals.
+
+- Writes `.bayaan/diffs/check/report.md` and `metrics.json`: overall score, the worst windows ranked with hints, and
+  `next:` lines with a ready-made `zoom` and `diff` command for each.
+- `--json`: the `metrics.json` content plus `ok`, `outDir`, `files`.
+- Exit: `0` when every window is at or under the threshold; `3` otherwise; `1` / `2` as usual.
+
+```bash
+bayaan check
+bayaan check --top 10 --json
+bayaan check --ref ref.mp4 --render out/video.mp4
+```
+
+Thresholds and weights are explained in [calibration.md](calibration.md); reading reports is covered in
+[workflow.md](workflow.md#reading-reportmd).

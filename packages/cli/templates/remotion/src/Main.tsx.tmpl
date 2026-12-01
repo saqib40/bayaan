@@ -1,0 +1,24 @@
+import type {ComponentType} from "react";
+import {Audio} from "@remotion/media";
+import {AbsoluteFill, Sequence, staticFile} from "remotion";
+import {reference, scenes, type SceneId} from "./timeline";
+import {theme} from "./theme";
+import type {SceneProps} from "./scenes/types";
+__SCENE_IMPORTS__
+
+const components = {
+__SCENE_COMPONENTS__
+} satisfies Record<SceneId, ComponentType<SceneProps>>;
+
+export const Main = () => (
+  <AbsoluteFill style={{background: theme.background}}>
+    {scenes.map((scene) => {
+      const Scene = components[scene.id];
+      return <Sequence key={scene.id} from={scene.from} durationInFrames={scene.durationInFrames}
+        name={`${scene.id} · ref ${scene.refRange[0]}–${scene.refRange[1]}s`}>
+        <Scene scene={scene} />
+      </Sequence>;
+    })}
+    {reference.audio ? <Audio src={staticFile(reference.audio)} /> : null}
+  </AbsoluteFill>
+);

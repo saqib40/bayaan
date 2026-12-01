@@ -1,0 +1,30 @@
+{
+  "name": "bayaan-monorepo",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:slow": "npm run test:slow --workspace bayaan",
+    "contract:update": "npm run contract:update --workspace bayaan",
+    "changeset": "changeset",
+    "version": "changeset version && npm install --package-lock-only --no-audit --no-fund",
+    "release": "npm run build && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.31.1",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}

@@ -1,0 +1,19 @@
+import {AbsoluteFill} from "remotion";
+import {scenePalettes, theme} from "../theme";
+import type {SceneProps} from "./types";
+
+// Reference range: __REF_FROM__s–__REF_TO__s (composition frames __FRAME_FROM__–__FRAME_LAST__ @ __FPS__ fps).
+// Reference frames: __FRAMES_HINT__
+// Need more detail? bayaan zoom <reference video> --from __REF_FROM__ --to __REF_TO__
+// Placeholder: recreate this scene 1:1 against the reference, then diff the range.
+
+const colors = scenePalettes.__SCENE_ID__;
+
+export const __COMPONENT__ = ({scene}: SceneProps) => (
+  <AbsoluteFill style={{
+    background: colors[0] ?? theme.background, color: colors[1] ?? theme.foreground,
+    fontFamily: theme.sans, fontSize: __FONT_SIZE__, justifyContent: "center", alignItems: "center",
+  }}>
+    {scene.id}
+  </AbsoluteFill>
+);

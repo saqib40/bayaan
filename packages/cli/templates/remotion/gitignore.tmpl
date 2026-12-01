@@ -1,0 +1,14 @@
+node_modules/
+out/
+build/
+
+# Bayaan: bulky, regenerable analysis output. meta/scenes/beats/palette JSON stay tracked.
+.bayaan/reference/*/frames/
+.bayaan/reference/*/.palette-samples.rgb
+.bayaan/zoom/
+.bayaan/diffs/
+.bayaan/renders/
+
+# Reference media is third-party: keep it local. Re-run `bayaan new --force` or copy it back to render elsewhere.
+.bayaan/reference/*/contact-sheet.jpg
+public/audio/reference.*

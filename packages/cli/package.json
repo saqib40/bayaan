@@ -1,0 +1,76 @@
+{
+  "name": "bayaan",
+  "version": "0.0.0",
+  "description": "Turn a reference video into your own Remotion video: analyze, zoom, diff and repair.",
+  "keywords": [
+    "remotion",
+    "ffmpeg",
+    "video",
+    "motion-design",
+    "agent-skills",
+    "cli"
+  ],
+  "homepage": "https://github.com/saqib40/bayaan#readme",
+  "bugs": {
+    "url": "https://github.com/saqib40/bayaan/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saqib40/bayaan.git",
+    "directory": "packages/cli"
+  },
+  "license": "MIT",
+  "author": "saqib40",
+  "type": "module",
+  "bin": {
+    "bayaan": "dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "templates",
+    "skills",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build && node scripts/pack-skills.mjs",
+    "postpack": "node scripts/pack-skills.mjs --clean",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "pretest:slow": "npm run build",
+    "test:slow": "vitest run --mode slow test/new.integration.test.ts test/render-range.integration.test.ts test/init.pack.integration.test.ts",
+    "contract:update": "node scripts/update-contract.mjs"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
+    "@ffprobe-installer/ffprobe": "2.1.2",
+    "commander": "^14.0.3",
+    "execa": "^9.6.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

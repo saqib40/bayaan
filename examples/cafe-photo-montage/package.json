@@ -1,0 +1,27 @@
+{
+  "name": "cafe-photo-montage",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bayaan example: café photo-montage reel, a 1:1 recreation of the let-it-rip reference",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "build": "remotion bundle src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render": "remotion render src/index.ts CafeMontage out/cafe-photo-montage.mp4"
+  },
+  "dependencies": {
+    "@fontsource/anton": "5.3.0",
+    "@fontsource/caveat": "5.3.0",
+    "@fontsource/montserrat": "5.3.0",
+    "@remotion/cli": "4.0.547",
+    "@remotion/media": "4.0.547",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

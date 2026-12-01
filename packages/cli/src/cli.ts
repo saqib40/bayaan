@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Command, CommanderError } from 'commander';
+import { runAnalyze } from './commands/analyze.js';
+import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
+import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
+import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
+import { runDoctor } from './commands/doctor.js';
+import { runInit, type InitOptions } from './commands/init.js';
+import { runNew } from './commands/new.js';
+import { AGENT_IDS, agentTarget } from './init/agents.js';
+import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
+import { runZoom, type ZoomOptions } from './commands/zoom.js';
+import { BayaanError, ExitCode } from './errors.js';
+import { createExec } from './ffmpeg/run.js';
+import { createOutput, type Output } from './output.js';
+import { VERSION } from './version.js';
+
+interface GlobalOptions {
+  json?: boolean;
+  verbose?: boolean;
+}
+
+function outputFor(command: Command): Output {
+  return createOutput(command.optsWithGlobals<GlobalOptions>());
+}
+
+export function createProgram(): Command {
+  const program = new Command();
+  program
+    .name('bayaan')
+    .description('Turn a reference video into your own Remotion video.')
+    .version(VERSION)
+    .option('--json', 'print machine-readable JSON output')
+    .option('--verbose', 'log underlying ffmpeg/ffprobe/remotion commands to stderr')
+    .exitOverride();
+
+  program
+    .command('doctor')
+    .description('Check Node, ffmpeg/ffprobe and Remotion availability')
+    .action(async (_options: unknown, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runDoctor(output, {
+        resolve: { exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }) },
+      });
+    });
+
+  program
+    .command('init')
+    .description('Install the bayaan agent skills into this project and add .gitignore entries')
+    .option('--agents <list>', `comma-separated agents: ${AGENT_IDS.join(', ')}, all (default: detected, else prompt, else all)`)
+    .option('--dir <project>', 'project directory (default: current directory)')
+    .option('--yes', 'never prompt: use detected agents, else all')
+    .addHelpText(
+      'after',
+      '\nSkill locations: ' +
+        AGENT_IDS.map((agent) => `${agent} → ${agentTarget(agent).dir}/`).join(', ') +
+        '.\nRe-running updates bayaan-* skills in place; other files are never touched or deleted.',
+    )
+    .action(async (options: InitOptions, command: Command) => {
+      process.exitCode = await runInit(outputFor(command), options);
+    });
+
+  program
+    .command('zoom')
+    .description('Re-extract one time range at high fps with a motion contact sheet and frame-difference strip')
+    .argument('<video>', 'reference video file')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds')
+    .option('--fps <fps>', 'extraction frame rate (1-120)', '30')
+    .option('--out <dir>', 'output directory (default: .bayaan/zoom/<from>-<to>@<fps>)')
+    .action(async (video: string, options: ZoomOptions, command: Command) => {
+      process.exitCode = await runZoom(video, options, outputFor(command));
+    });
+
+  program
+    .command('analyze')
+    .description('Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats, palette)')
+    .argument('<video>', 'path to the reference video')
+    .option('--fps <fps>', 'frames per second to extract', '4')
+    .option('--name <name>', 'reference name (default: slug of the file name)')
+    .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
+    .action(async (video: string, options: { fps: string; name?: string; sceneThreshold: string }, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runAnalyze(output, video, options, {
+        exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
+      });
+    });
+
+  program
+    .command('new')
+    .description('Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference')
+    .argument('[dir]', 'project directory (default: current directory)')
+    .requiredOption('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
+    .option('--force', 'scaffold into a non-empty directory, overwriting generated files')
+    .addHelpText(
+      'after',
+      '\nThe reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +
+        'there from ./.bayaan/reference/<name>/ so the new project is self-contained.',
+    )
+    .action(async (dir: string | undefined, options: { fromRef: string; force?: boolean }, command: Command) => {
+      const output = outputFor(command);
+      const exec = createExec();
+      process.exitCode = await runNew(output, dir, options, {
+        exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
+      });
+    });
+
+  program
+    .command('render-range')
+    .description('Render only the frames of a Remotion composition needed to sample one time range')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds (exclusive)')
+    .option('--fps <fps>', 'sampling frame rate (default: the composition fps)')
+    .option('--composition <id>', 'composition id (required when the project registers several)')
+    .option('--entry <file>', 'Remotion entry point, relative to the project', 'src/index.ts')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .addHelpText(
+      'after',
+      '\nFrames are written to <project>/.bayaan/renders/<from>-<to>@<fps>/ with the same timestamp names as\n' +
+        '`bayaan analyze` frames (e.g. t000012.250.jpg), plus a meta.json. Requires `npm install` in the project.',
+    )
+    .action(async (options: RenderRangeOptions, command: Command) => {
+      process.exitCode = await runRenderRange(options, outputFor(command));
+    });
+
+  const sourceHelp =
+    '\nThe reference is --ref <name> (an analyzed reference whose meta.json records the source video), --ref <video>, or\n' +
+    'the only analyzed reference. The render is --render <video> (any already-rendered video on the same timeline) or,\n' +
+    'without it, frames rendered from the Remotion project via render-range (needs `npm install` in the project).\n' +
+    `Drift score: 0 (identical structure) .. 1; weights ${Object.entries(DEFAULT_WEIGHTS).map(([name, weight]) => `${name} ${weight}`).join(', ')}.\n` +
+    'Exit code 3 when drift is above --threshold.';
+
+  program
+    .command('diff')
+    .description('Compare one time range of the render against the reference: side-by-side grids, metrics.json and report.md')
+    .requiredOption('--from <seconds>', 'range start in seconds')
+    .requiredOption('--to <seconds>', 'range end in seconds (exclusive)')
+    .option('--fps <fps>', 'sampling rate for the metrics and side-by-side pairs', String(DEFAULT_DIFF_FPS))
+    .option('--ref <name|video>', 'analyzed reference name or reference video file')
+    .option('--render <video>', 'rendered video to compare (default: render the range from the Remotion project)')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--composition <id>', 'composition id when rendering from the project')
+    .option('--entry <file>', 'Remotion entry point when rendering from the project')
+    .option('--threshold <score>', 'drift score (0-1) above which the command exits 3', String(DEFAULT_DIFF_THRESHOLD))
+    .addHelpText('after', `\nOutput: <workspace>/.bayaan/diffs/<from>-<to>@<fps>/ (grid-NN.jpg, metrics.json, report.md).${sourceHelp}`)
+    .action(async (options: DiffOptions, command: Command) => {
+      process.exitCode = await runDiff(options, outputFor(command));
+    });
+
+  program
+    .command('check')
+    .description('Whole-video coarse diff that ranks sliding windows by drift')
+    .option('--window <seconds>', 'window length in seconds (windows overlap by half)', String(DEFAULT_CHECK_WINDOW))
+    .option('--fps <fps>', 'sampling rate of the drift signals', String(DEFAULT_CHECK_FPS))
+    .option('--top <n>', 'number of worst distinct windows to list', String(DEFAULT_CHECK_TOP))
+    .option('--ref <name|video>', 'analyzed reference name or reference video file')
+    .option('--render <video>', 'rendered video to compare (default: render the whole composition from the Remotion project)')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--composition <id>', 'composition id when rendering from the project')
+    .option('--entry <file>', 'Remotion entry point when rendering from the project')
+    .option('--threshold <score>', 'window drift score (0-1) above which the command exits 3', String(DEFAULT_CHECK_THRESHOLD))
+    .addHelpText('after', `\nOutput: <workspace>/.bayaan/diffs/check/ (metrics.json, report.md).${sourceHelp}`)
+    .action(async (options: CheckOptions, command: Command) => {
+      process.exitCode = await runCheck(options, outputFor(command));
+    });
+
+  return program;
+}
+
+export async function main(argv: string[] = process.argv): Promise<number> {
+  const program = createProgram();
+  try {
+    await program.parseAsync(argv);
+    return typeof process.exitCode === 'number' ? process.exitCode : ExitCode.Ok;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // help/version requests exit 0; commander already printed its message
+      return error.exitCode === 0 ? ExitCode.Ok : ExitCode.UsageError;
+    }
+    const output = createOutput(program.opts<GlobalOptions>());
+    const message = (error as Error).message;
+    const exitCode = error instanceof BayaanError ? error.exitCode : ExitCode.UsageError;
+    if (output.json) output.result({ ok: false, error: message, exitCode });
+    else output.error(`bayaan: ${message}`);
+    return exitCode;
+  }
+}
+
+function isEntrypoint(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    return realpathSync(invoked) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint()) {
+  process.exitCode = await main();
+}

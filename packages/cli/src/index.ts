@@ -1,0 +1,152 @@
+export { ExitCode, BayaanError, MissingDependencyError, errorResultSchema, type ExitCodeValue } from './errors.js';
+export {
+  REQUIRED_FILTERS,
+  OPTIONAL_FILTERS,
+  ENV_VARS,
+  resolveBinary,
+  resolveFfmpeg,
+  resolveFfprobe,
+  findOnPath,
+  checkFilters,
+  type ResolvedBinary,
+  type ResolveDeps,
+  type BinarySource,
+  type ToolName,
+} from './ffmpeg/resolve.js';
+export { createExec, exec, formatCommand, type ExecFn, type ExecResult, type SpawnFn } from './ffmpeg/run.js';
+export { createOutput, type Output } from './output.js';
+export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
+export {
+  initProject,
+  runInit,
+  initResultSchema,
+  parseAgentAnswer,
+  type InitOptions,
+  type InitResult,
+  type InitDeps,
+  type AgentPrompt,
+} from './commands/init.js';
+export {
+  AGENT_TARGETS,
+  AGENT_IDS,
+  DEFAULT_AGENTS,
+  agentTarget,
+  parseAgentList,
+  detectAgents,
+  type AgentId,
+  type AgentTarget,
+} from './init/agents.js';
+export {
+  resolveSkillsDir,
+  loadSkills,
+  planSkillFiles,
+  skillToCursorRule,
+  parseSkillMarkdown,
+  writeIfChanged,
+  SKILL_PREFIX,
+  type SkillSource,
+  type PlannedFile,
+  type FileStatus,
+} from './init/skills.js';
+export { ensureGitignore, GITIGNORE_ENTRIES, type GitignoreResult } from './init/gitignore.js';
+export { zoom, runZoom, zoomMetaSchema, zoomResultSchema, type ZoomMeta, type ZoomResult, type ZoomOptions } from './commands/zoom.js';
+export {
+  analyzeVideo,
+  runAnalyze,
+  analyzeOptionsSchema,
+  analyzeResultSchema,
+  metaFileSchema,
+  type AnalyzeOptions,
+  type AnalyzeResult,
+  type MetaFile,
+} from './commands/analyze.js';
+export {
+  scaffoldProject,
+  runNew,
+  assertWritableTarget,
+  newResultSchema,
+  REMOTION_LICENSE_NOTICE,
+  REMOTION_LICENSE_URL,
+  type NewOptions,
+  type NewResult,
+} from './commands/new.js';
+export {
+  renderRange,
+  runRenderRange,
+  renderRangeMetaSchema,
+  renderRangeResultSchema,
+  DEFAULT_ENTRY,
+  type RenderRangeOptions,
+  type RenderRangeDeps,
+  type RenderRangeMeta,
+  type RenderRangeResult,
+} from './commands/render-range.js';
+export {
+  planRenderFrames,
+  compositionFrameAt,
+  validateRenderRange,
+  renderDirName,
+  frameSelection,
+  parseCompositions,
+  selectComposition,
+  type CompositionInfo,
+  type PlannedFrame,
+  type RenderRange,
+} from './render/range.js';
+export { resolveRemotionCli, renderArgs, compositionsArgs, type RemotionCli, type RemotionCliLookup } from './render/remotion.js';
+export { buildTimeline, compositionFps, sceneId, type Timeline, type TimelineScene } from './scaffold/timeline.js';
+export {
+  renderTemplate,
+  renderProject,
+  compositionIdFor,
+  themeColors,
+  PROJECT_TEMPLATES,
+  TEMPLATES_DIR,
+  type ScaffoldModel,
+} from './scaffold/templates.js';
+export { resolveReference, loadReference, type ResolvedReference, type ReferenceData } from './scaffold/reference.js';
+export { parseSceneCuts, buildScenes, detectScenes, scenesFileSchema, type Scene, type SceneCut, type ScenesFile } from './analysis/scenes.js';
+export { parseEnvelope, pickOnsets, estimateBpm, detectBeats, beatsFileSchema, type Beat, type BeatsFile, type EnvelopePoint } from './analysis/beats.js';
+export { dominantColors, buildPalette, sampleFrames, paletteFileSchema, type PaletteColor, type PaletteFile, type SampledFrame } from './analysis/palette.js';
+export { parseProbeOutput, parseFrameRate, probeMedia, mediaInfoSchema, type MediaInfo } from './media/probe.js';
+export { parseMetadataPrint, type MetadataFrame } from './media/metadata.js';
+export { extractFrames, type ExtractFramesOptions, type ExtractedFrame } from './media/frames.js';
+export { buildContactSheet, contactSheetLayout, type ContactSheetLayout, type ContactSheetOptions } from './media/contact-sheet.js';
+export { formatTimestamp, frameFileName, parseFrameFileName, roundSeconds } from './media/time.js';
+export { runFfmpeg, type MediaTools } from './media/tools.js';
+export { WORKSPACE_DIR, workspaceRoot, referenceDir, referenceNameFor, slugify, displayPath } from './workspace.js';
+export { diffRange, runDiff, DEFAULT_DIFF_FPS, type DiffOptions, type DiffResult, type DiffMetrics } from './commands/diff.js';
+export { checkVideo, runCheck, DEFAULT_CHECK_FPS, DEFAULT_CHECK_WINDOW, type CheckOptions, type CheckResult, type CheckMetrics } from './commands/check.js';
+export { matchCuts, mergeCuts, cutPenalty, STRONG_CUT_SCORE, WEAK_CUT_SCORE, type CutEvent, type CutStatus, type DetectedCut } from './diff/cuts.js';
+export {
+  scoreWindow,
+  rankWindows,
+  slidingWindows,
+  distinctWindows,
+  pearson,
+  DEFAULT_WEIGHTS,
+  DEFAULT_DIFF_THRESHOLD,
+  DEFAULT_CHECK_THRESHOLD,
+  type Signals,
+  type WindowScore,
+  type RankedWindow,
+  type DriftWeights,
+  type ComponentName,
+} from './diff/metrics.js';
+export { findHints, type Hint } from './diff/hints.js';
+export { buildSeries, signalFps, colourDistance, type SignalSeries } from './diff/signals.js';
+export { parseSsimStats } from './diff/ssim.js';
+export {
+  diffResultSchema,
+  diffMetricsSchema,
+  checkResultSchema,
+  checkMetricsSchema,
+  checkWindowSchema,
+  windowScoreSchema,
+  rankedWindowSchema,
+  cutEventSchema,
+  hintSchema,
+  seriesRowSchema,
+  driftWeightsSchema,
+} from './diff/schemas.js';
+export { renderDiffReport, renderCheckReport, type DiffReportModel, type CheckReportModel } from './diff/report.js';

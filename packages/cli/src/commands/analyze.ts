@@ -1,0 +1,192 @@
+import { stat, mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import { detectBeats } from '../analysis/beats.js';
+import { buildPalette, sampleFrames } from '../analysis/palette.js';
+import { detectScenes } from '../analysis/scenes.js';
+import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
+import { resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
+import { exec as defaultExec, type ExecFn } from '../ffmpeg/run.js';
+import { buildContactSheet } from '../media/contact-sheet.js';
+import { extractFrames } from '../media/frames.js';
+import { mediaInfoSchema, probeMedia } from '../media/probe.js';
+import type { MediaTools } from '../media/tools.js';
+import type { Output } from '../output.js';
+import { displayPath, referenceDir, referenceNameFor, slugify } from '../workspace.js';
+
+export const DEFAULT_ANALYZE_FPS = 4;
+export const DEFAULT_SCENE_THRESHOLD = 0.3;
+const MAX_CONTACT_SHEET_TILES = 36;
+
+export const analyzeOptionsSchema = z.object({
+  fps: z.coerce.number().positive().max(120).default(DEFAULT_ANALYZE_FPS),
+  name: z.string().optional(),
+  sceneThreshold: z.coerce.number().gt(0).lt(1).default(DEFAULT_SCENE_THRESHOLD),
+});
+
+export type AnalyzeOptions = z.input<typeof analyzeOptionsSchema>;
+
+export const metaFileSchema = mediaInfoSchema.extend({ name: z.string(), source: z.string() });
+export type MetaFile = z.infer<typeof metaFileSchema>;
+
+export const analyzeResultSchema = z.object({
+  ok: z.literal(true),
+  name: z.string(),
+  video: z.string(),
+  directory: z.string(),
+  meta: z.object({
+    duration: z.number(),
+    fps: z.number(),
+    width: z.number(),
+    height: z.number(),
+    audioStreams: z.number().int(),
+  }),
+  files: z.object({
+    meta: z.string(),
+    frames: z.string(),
+    scenes: z.string(),
+    beats: z.string(),
+    palette: z.string(),
+    contactSheet: z.string(),
+  }),
+  counts: z.object({
+    frames: z.number().int(),
+    scenes: z.number().int(),
+    cuts: z.number().int(),
+    beats: z.number().int(),
+  }),
+  analysisFps: z.number(),
+  sceneThreshold: z.number(),
+  bpm: z.number().nullable(),
+});
+
+export type AnalyzeResult = z.infer<typeof analyzeResultSchema>;
+
+export interface AnalyzeDeps {
+  cwd: string;
+  exec: ExecFn;
+  resolve: Partial<ResolveDeps>;
+}
+
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await writeFile(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+}
+
+function resolveName(video: string, name: string | undefined): string {
+  if (name === undefined) return referenceNameFor(video);
+  const slug = slugify(name);
+  if (!slug) throw new BayaanError(`--name "${name}" must contain at least one letter or digit.`);
+  return slug;
+}
+
+async function assertVideoFile(video: string): Promise<void> {
+  const info = await stat(video).catch(() => undefined);
+  if (!info?.isFile()) throw new BayaanError(`Video not found: ${video}`);
+}
+
+/** Analyzes a reference video into `.bayaan/reference/<name>/`, overwriting any previous analysis. */
+export async function analyzeVideo(
+  video: string,
+  rawOptions: AnalyzeOptions = {},
+  overrides: Partial<AnalyzeDeps> = {},
+): Promise<AnalyzeResult> {
+  const deps: AnalyzeDeps = { cwd: process.cwd(), exec: defaultExec, resolve: {}, ...overrides };
+  const parsed = analyzeOptionsSchema.safeParse(rawOptions);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new BayaanError(`Invalid option ${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'invalid value'}`);
+  }
+  const options = parsed.data;
+  const input = path.resolve(deps.cwd, video);
+  await assertVideoFile(input);
+  const name = resolveName(video, options.name);
+
+  const resolveDeps = { exec: deps.exec, ...deps.resolve };
+  const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(resolveDeps), resolveFfprobe(resolveDeps)]);
+  const tools: MediaTools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec: deps.exec };
+
+  const dir = referenceDir(name, deps.cwd);
+  await mkdir(dir, { recursive: true });
+  const files = {
+    meta: path.join(dir, 'meta.json'),
+    frames: path.join(dir, 'frames', String(options.fps)),
+    scenes: path.join(dir, 'scenes.json'),
+    beats: path.join(dir, 'beats.json'),
+    palette: path.join(dir, 'palette.json'),
+    contactSheet: path.join(dir, 'contact-sheet.jpg'),
+  };
+
+  const info = await probeMedia(tools, input);
+  await writeJson(files.meta, metaFileSchema.parse({ name, source: input, ...info }));
+
+  // Frames from earlier runs (possibly at another fps) are stale once the reference is re-analyzed.
+  await rm(path.join(dir, 'frames'), { recursive: true, force: true });
+  const frames = await extractFrames(tools, input, files.frames, { fps: options.fps });
+
+  const scenes = await detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration });
+  await writeJson(files.scenes, scenes);
+
+  const beats = await detectBeats(tools, input, info.audioStreams[0]?.index ?? null);
+  await writeJson(files.beats, beats);
+
+  const samples = await sampleFrames(tools, input, path.join(dir, '.palette-samples.rgb'), options.fps);
+  await writeJson(files.palette, buildPalette(samples, scenes.scenes, options.fps));
+
+  await buildContactSheet(tools, input, files.contactSheet, {
+    duration: info.duration,
+    tiles: Math.min(MAX_CONTACT_SHEET_TILES, Math.max(1, frames.length)),
+  });
+
+  const rel = (target: string) => displayPath(target, deps.cwd);
+  return analyzeResultSchema.parse({
+    ok: true,
+    name,
+    video: input,
+    directory: rel(dir),
+    meta: {
+      duration: info.duration,
+      fps: info.fps,
+      width: info.width,
+      height: info.height,
+      audioStreams: info.audioStreams.length,
+    },
+    files: Object.fromEntries(Object.entries(files).map(([key, value]) => [key, rel(value)])),
+    counts: {
+      frames: frames.length,
+      scenes: scenes.scenes.length,
+      cuts: scenes.cuts.length,
+      beats: beats.beats.length,
+    },
+    analysisFps: options.fps,
+    sceneThreshold: options.sceneThreshold,
+    bpm: beats.bpm,
+  });
+}
+
+export async function runAnalyze(
+  output: Output,
+  video: string,
+  options: AnalyzeOptions,
+  overrides: Partial<AnalyzeDeps> = {},
+): Promise<ExitCodeValue> {
+  const result = await analyzeVideo(video, options, {
+    ...overrides,
+    resolve: { log: (message) => output.debug(message), ...overrides.resolve },
+  });
+  const { meta, counts, files } = result;
+  output.result(result);
+  output.info(`Analyzed ${path.basename(result.video)} → ${result.directory}/`);
+  output.info(
+    `  meta     ${meta.duration}s · ${meta.fps} fps · ${meta.width}x${meta.height} · ` +
+      `${meta.audioStreams} audio stream${meta.audioStreams === 1 ? '' : 's'}`,
+  );
+  output.info(`  frames   ${counts.frames} @ ${result.analysisFps} fps → ${files.frames}/`);
+  output.info(`  scenes   ${counts.scenes} (${counts.cuts} cuts, threshold ${result.sceneThreshold}) → ${files.scenes}`);
+  output.info(
+    `  beats    ${counts.beats}${result.bpm ? ` (~${result.bpm} bpm)` : ''}` +
+      `${meta.audioStreams === 0 ? ' (no audio)' : ''} → ${files.beats}`,
+  );
+  output.info(`  palette  ${counts.scenes} scene${counts.scenes === 1 ? '' : 's'} → ${files.palette}`);
+  output.info(`  overview ${files.contactSheet}`);
+  return ExitCode.Ok;
+}

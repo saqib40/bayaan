@@ -1,6 +1,15 @@
+node_modules/
+dist/
+.bayaan/
+# Examples ship their style spec, brief and small reference JSON (their own .gitignore drops the rest).
+!examples/*/.bayaan/
+.worktrees/
+*.tsbuildinfo
 
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
 .beads-credential-key
 .beads/proxieddb/
+.test-tmp/
+packages/cli/skills/
