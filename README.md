@@ -1,7 +1,13 @@
 # Bayaan
 
+[![CI](https://github.com/saqib40/bayaan/actions/workflows/ci.yml/badge.svg)](https://github.com/saqib40/bayaan/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Turn a reference video into your own Remotion video: analyze it, recreate it 1:1 with your coding agent, measure
 the drift, repair it, then improvise.
+
+Source preview: usable from this repository, **not published to npm yet**. Use the source installation below,
+not `npx bayaan` or an unrelated registry package.
 
 ## What it does
 
@@ -18,28 +24,54 @@ agent (Claude Code, GitHub Copilot, Cursor or OpenCode) does the creative work b
 The reference is inspiration for pacing, cuts and motion. The final video uses your own brand, copy, assets and
 music.
 
-## Quickstart
+## Install
 
-Requires Node.js 20+. Run in an empty folder (or an existing repository) with your reference video next to it:
+Requires Git, Node.js 20+ and npm. These commands work in macOS/Linux terminals and Windows PowerShell:
 
 ```bash
-npx bayaan init                     # install the agent skills and .gitignore entries
-npx bayaan doctor                   # check Node, ffmpeg/ffprobe and Remotion
-npx bayaan analyze ref.mp4          # writes .bayaan/reference/ref/
+git clone https://github.com/saqib40/bayaan.git
+cd bayaan
+npm ci
+npm run build
+npm pack --workspace bayaan
+npm install --global ./bayaan-0.0.0.tgz
+bayaan doctor
 ```
 
-Then ask your agent to follow the `bayaan-workflow` skill. It will:
+`0.0.0` is the current development package version; use the filename printed by `npm pack` if it changes.
+The installed package includes all four skills and the bundled ffmpeg/ffprobe dependencies.
+See [installation and troubleshooting](docs/installation.md) for permissions, PATH and platform notes.
 
-1. Study the frames and write `.bayaan/style-spec.md` and a brand brief in `.bayaan/brief.md`.
-2. Scaffold the project: `bayaan new video --from-ref ref`, then `npm install` inside `video/`.
-3. Recreate the reference 1:1, scene by scene, in `video/src/scenes/`.
-4. Run the repair loop from `video/`: `bayaan check` → `bayaan zoom` the worst window → fix →
-   `bayaan diff --from <s> --to <s>` → repeat until `check` exits 0.
-5. Commit the 1:1 recreation as a checkpoint.
-6. Improvise on top of it: your copy, assets, music, new scenes.
+## Quickstart
 
-Install globally (`npm install -g bayaan`) to drop the `npx` prefix. Full walkthrough:
-[docs/workflow.md](docs/workflow.md).
+In a separate working folder, analyze a local video you have permission to use:
+
+```bash
+mkdir my-ad
+cd my-ad
+bayaan doctor
+bayaan analyze /absolute/path/to/reference.mp4 --name ref
+bayaan new video --from-ref ref
+cd video
+npm install
+bayaan init --yes
+```
+
+Replace the video path with your own (on Windows, for example, `"C:\Videos\reference.mp4"`).
+Open `video/` in your coding agent. `init --yes` installs skills for all four agents; use
+`--agents claude`, `--agents copilot`, `--agents cursor` or `--agents opencode` to choose one.
+
+Give your agent this prompt:
+
+> Follow the bayaan-workflow skill. The reference is already analyzed as "ref" and this Remotion project is
+> scaffolded. Study the reference, ask me for my brand, copy and assets, write the style spec and brief, then
+> build the scenes. Use check, zoom and diff to repair timing and motion. Stop for review before committing
+> the 1:1 checkpoint or improvising. Keep all reference media local.
+
+Run `npm run dev` in `video/` to preview. The scaffold contains placeholders, not a finished recreation.
+Once the agent has built the scenes, run `bayaan check`; use the report's suggested `zoom` and `diff` commands
+to repair the worst range. A drift result exits with code 3; that is feedback, not an installation failure.
+Full walkthrough: [docs/workflow.md](docs/workflow.md).
 
 ## Supported agents
 
@@ -72,6 +104,7 @@ fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer
 
 ## Documentation
 
+- [Installation](docs/installation.md): source install, Windows/macOS/Linux notes and troubleshooting.
 - [Workflow guide](docs/workflow.md): end to end, with a worked example, report reading and the repair loop.
 - [CLI reference](docs/cli-reference.md): every command, option, output and exit code.
 - [Licensing](docs/licensing.md): Bayaan, ffmpeg, Remotion and reference media.
@@ -97,8 +130,10 @@ and [THIRD_PARTY_NOTICES.md](packages/cli/THIRD_PARTY_NOTICES.md).
 
 ## Status
 
-v0.1, early. The CLI surface is covered by a contract snapshot, but expect changes before 1.0. v1 compares
-render and reference on a shared 1:1 timeline only.
+Early source preview; the npm release is pending. The CLI surface is covered by a contract snapshot, but expect
+changes before 1.0. v1 compares render and reference on a shared 1:1 timeline only. You need a coding agent;
+Bayaan does not generate scenes or call an LLM on its own. Installation and the first Remotion render require
+network access for dependencies and the browser download; video analysis stays local.
 
 ## Roadmap
 

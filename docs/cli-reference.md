@@ -4,6 +4,8 @@ Every `bayaan` command, its options, what it writes and how it exits. This page 
 `bayaan <command> --help`; the CLI contract snapshot (`packages/cli/test/__contract__/cli-contract.json`) is the
 machine-checked source of truth.
 
+Install Bayaan from source using the [installation guide](installation.md); the npm release is pending.
+
 ```text
 bayaan [--json] [--verbose] <command> [options]
 ```
