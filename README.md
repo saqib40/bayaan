@@ -14,18 +14,19 @@ not `npx bayaan` or an unrelated registry package.
 Short excerpts from projects built with the Remotion + ffmpeg workflow behind Bayaan. These earlier projects
 inspired the toolkit; they are not one-command Bayaan outputs.
 
-![Nayaab brand launch: a grid of circles transforms into a colourful moving ribbon](docs/media/nayaab-brand-launch.gif)
+Click any preview to watch the full rendered MP4. All ten projects have a full video and source link.
 
-**Nayaab brand launch** — geometric transitions and rhythmic motion.
-[Full video and source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-2).
-
-| Joona product launch | Nayaab type and particles |
+| Preview | Preview |
 |---|---|
-| ![Joona: animated typing gives way to a product reveal and a voice-input interaction](docs/media/joona-product-launch.gif) | ![Nayaab: kinetic text, floating particles and connecting lines](docs/media/nayaab-kinetic-type.gif) |
-| [Project source](https://github.com/saqib40/nayaab-ads/tree/main/joona-ad) | [Full video and source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-1) |
+| **Nayaab brand launch**<br>[![Geometric circles become a moving ribbon](docs/media/nayaab-brand-launch.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-brand-launch.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-brand-launch.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-2) | **Nayaab type and particles**<br>[![A particle crowd resolves into four connected points](docs/media/nayaab-kinetic-type.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-type-particles.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-type-particles.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-1) |
+| **Joona product launch**<br>[![Animated typography introduces Joona and its dictation interface](docs/media/joona-product-launch.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/joona-ad) | **Kerala brand film**<br>[![Kerala photography and typography form a moving design collage](docs/media/kerala-brand-film.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/kerala) |
+| **Bruness-inspired typography**<br>[![Photographic letterforms move across a dark background](docs/media/bruness-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/1-bruness-inspired-ad) | **Viceland-inspired type**<br>[![Bold repeating headlines slide and distort](docs/media/viceland-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/2-viceland-inspired) |
+| **Cafe montage**<br>[![Portrait cafe clips and photographs animate over a white canvas](docs/media/cafe-let-it-rip.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos/remotion-video) | **Cafe Droste loop**<br>[![Nested cafe photographs zoom into one another](docs/media/cafe-droste.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos-2/remotion-recreation) |
+| **Doraemon: Ginny**<br>[![A family scene transitions into a bold editorial layout](docs/media/doraemon-ad.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad) | **Doraemon: Ankit**<br>[![A food scene transitions into a playful editorial layout](docs/media/doraemon-ad-2.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad-2) |
 
-Each preview is a silent, six-second loop. Explore the original
-[nayaab-ads projects](https://github.com/saqib40/nayaab-ads), or start with Bayaan's
+Previews are silent loops. The particle preview holds the final four points for two seconds; the full film is
+unchanged. Some full videos contain fast cuts or flashing imagery. Browse the
+[complete video catalog](https://github.com/saqib40/nayaab-ads/blob/main/showcase/README.md), or start with Bayaan's
 [buildable examples](examples/). [Clip sources and encoding details](docs/media/README.md).
 
 ## What it does
