@@ -9,6 +9,25 @@ the drift, repair it, then improvise.
 Source preview: usable from this repository, **not published to npm yet**. Use the source installation below,
 not `npx bayaan` or an unrelated registry package.
 
+## In motion
+
+Short excerpts from projects built with the Remotion + ffmpeg workflow behind Bayaan. These earlier projects
+inspired the toolkit; they are not one-command Bayaan outputs.
+
+![Nayaab brand launch: a grid of circles transforms into a colourful moving ribbon](docs/media/nayaab-brand-launch.gif)
+
+**Nayaab brand launch** — geometric transitions and rhythmic motion.
+[Full video and source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-2).
+
+| Joona product launch | Nayaab type and particles |
+|---|---|
+| ![Joona: animated typing gives way to a product reveal and a voice-input interaction](docs/media/joona-product-launch.gif) | ![Nayaab: kinetic text, floating particles and connecting lines](docs/media/nayaab-kinetic-type.gif) |
+| [Project source](https://github.com/saqib40/nayaab-ads/tree/main/joona-ad) | [Full video and source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-1) |
+
+Each preview is a silent, six-second loop. Explore the original
+[nayaab-ads projects](https://github.com/saqib40/nayaab-ads), or start with Bayaan's
+[buildable examples](examples/). [Clip sources and encoding details](docs/media/README.md).
+
 ## What it does
 
 Bayaan is a deterministic CLI (no LLM inside) plus a set of agent skills. The CLI does the measuring; your coding
