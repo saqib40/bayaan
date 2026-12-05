@@ -946,7 +946,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "scaffold into a non-empty directory, overwriting generated files"
+          "description": "scaffold into a non-empty directory, backing up existing generated files before overwriting"
         }
       ],
       "help": [
@@ -959,7 +959,7 @@
         "",
         "Options:",
         "  --from-ref <name>  reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)",
-        "  --force            scaffold into a non-empty directory, overwriting generated files",
+        "  --force            scaffold into a non-empty directory, backing up existing generated files before overwriting",
         "  -h, --help         display help for command"
       ],
       "jsonResult": {
