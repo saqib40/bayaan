@@ -6,6 +6,9 @@ export const GITIGNORE_HEADER = '# bayaan: regenerable analysis output and third
 
 /** Same entries as the `bayaan new` scaffold (templates/remotion/gitignore.tmpl). */
 export const GITIGNORE_ENTRIES: readonly string[] = [
+  '.env',
+  '.env.local',
+  '.env.*.local',
   '.bayaan/reference/*/frames/',
   '.bayaan/reference/*/.palette-samples.rgb',
   '.bayaan/reference/*/.source',

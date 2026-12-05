@@ -73,12 +73,16 @@ Commit the matched 1:1 recreation before any improvisation so you can always dif
 
 ```bash
 git status            # no reference video, frames, zoom/diff output or public/audio/reference.*
-git add -A
+git add src package.json package-lock.json tsconfig.json remotion.config.ts README.md .gitignore \
+  .bayaan/style-spec.md .bayaan/brief.md \
+  .bayaan/reference/<name>/meta.json .bayaan/reference/<name>/scenes.json \
+  .bayaan/reference/<name>/beats.json .bayaan/reference/<name>/palette.json
 git commit -m "checkpoint: <name> 1:1 recreation before improvisation"
 ```
 
 Commit `.bayaan/style-spec.md`, `.bayaan/brief.md` and the small reference JSON files (`meta.json`,
-`scenes.json`, `beats.json`, `palette.json`) with it.
+`scenes.json`, `beats.json`, `palette.json`) with it. Adding explicit paths keeps reference media, renders
+and `.env` files out of the checkpoint even when `.gitignore` is incomplete.
 
 ## Improvising (phase 9)
 
