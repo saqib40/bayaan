@@ -254,9 +254,10 @@ export async function measure(
   };
 }
 
-/** Quotes a command-line argument for a POSIX shell when needed. */
+/** Quotes a command-line argument for a POSIX shell when needed. Control characters become spaces. */
 export function shellQuote(value: string): string {
-  return /^[\w./@%+=:,-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+  return /^[\w./@%+=:,-]+$/.test(cleaned) ? cleaned : `'${cleaned.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Source flags to repeat in suggested follow-up commands, so they compare the same videos. */

@@ -48,6 +48,17 @@ export interface CheckReportModel {
 
 const COMPONENTS: ComponentName[] = ['cuts', 'motion', 'luma', 'palette', 'ssim'];
 const sec = (value: number) => `${value.toFixed(2)}s`;
+
+/**
+ * Renders untrusted text (paths, suggested commands) inside an inline code span without letting it close
+ * the span or start a new Markdown line. Reports are read by a coding agent, so metadata is data, not instructions.
+ */
+function inlineCode(value: string): string {
+  return value
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/`/g, "'");
+}
 const span = (from: number, to: number) => `${from.toFixed(2)}–${to.toFixed(2)}s`;
 const fix = (value: number | null, digits = 2) => (value === null ? 'n/a' : value.toFixed(digits));
 
@@ -134,10 +145,10 @@ export function renderDiffReport(model: DiffReportModel): string {
     '',
     diffVerdict(model),
     '',
-    `- reference: \`${model.reference}\``,
-    `- render: \`${model.render}\``,
-    `- metrics: \`${model.metrics}\``,
-    ...model.notes.map((note) => `- note: ${note}`),
+    `- reference: \`${inlineCode(model.reference)}\``,
+    `- render: \`${inlineCode(model.render)}\``,
+    `- metrics: \`${inlineCode(model.metrics)}\``,
+    ...model.notes.map((note) => `- note: ${inlineCode(note)}`),
     '',
     '## Score',
     '',
@@ -159,11 +170,11 @@ export function renderDiffReport(model: DiffReportModel): string {
     '',
     `Each pair is reference (left) | render (right)${model.labels ? ', labelled with the reference timestamp' : ' (no timestamp labels: ffmpeg drawtext unavailable)'}.`,
     '',
-    ...(model.images.length === 0 ? ['- (none)'] : model.images.map((image) => `- \`${image.file}\` — ${span(image.from, image.to)}`)),
+    ...(model.images.length === 0 ? ['- (none)'] : model.images.map((image) => `- \`${inlineCode(image.file)}\` — ${span(image.from, image.to)}`)),
     '',
     '## Next',
     '',
-    ...model.next.map((command) => `- \`${command}\``),
+    ...model.next.map((command) => `- \`${inlineCode(command)}\``),
     '',
   ];
   return lines.join('\n');
@@ -192,10 +203,10 @@ export function renderCheckReport(model: CheckReportModel): string {
     '',
     checkVerdict(model),
     '',
-    `- reference: \`${model.reference}\``,
-    `- render: \`${model.render}\``,
-    `- metrics: \`${model.metrics}\``,
-    ...model.notes.map((note) => `- note: ${note}`),
+    `- reference: \`${inlineCode(model.reference)}\``,
+    `- render: \`${inlineCode(model.render)}\``,
+    `- metrics: \`${inlineCode(model.metrics)}\``,
+    ...model.notes.map((note) => `- note: ${inlineCode(note)}`),
     '',
     '## Worst windows',
     '',
@@ -205,7 +216,7 @@ export function renderCheckReport(model: CheckReportModel): string {
   for (const [index, window] of model.top.entries()) {
     lines.push(`### ${index + 1}. ${span(window.from, window.to)} — score ${fix(window.score, 3)}`, '');
     lines.push(...hintList(window.hints), '');
-    lines.push(...window.next.map((command) => `- next: \`${command}\``), '');
+    lines.push(...window.next.map((command) => `- next: \`${inlineCode(command)}\``), '');
   }
   lines.push('## Whole video', '', ...scoreTable(model.overall, model.weights), '', '## Cuts', '', ...cutTable(model.cuts), '');
   return lines.join('\n');

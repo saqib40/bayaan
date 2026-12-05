@@ -243,6 +243,13 @@ describe('focusRange and nextCommands', () => {
       'bayaan diff --from 3.80 --to 4.95 --fps 10 --render out/v.mp4',
     ]);
   });
+
+  it('flattens newlines and control characters in suggested commands', () => {
+    const [zoom] = nextCommands({ from: 1, to: 2 }, 'ref\n--injected.mp4', {}, 10);
+
+    expect(zoom).not.toContain('\n');
+    expect(zoom).toContain("'ref --injected.mp4'");
+  });
 });
 
 describe('reports', () => {
@@ -279,6 +286,32 @@ describe('reports', () => {
     expect(report).toContain('- `bayaan zoom ref.mp4 --from 1.80 --to 3.00 --fps 30`');
     // Table cells must not contain raw pipes, or markdown tables break.
     for (const line of report.split('\n').filter((l) => l.startsWith('| '))) expect(line.split('|').length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('renders untrusted paths and commands inside one inline code span without injecting Markdown', () => {
+    const report = renderDiffReport({
+      from: 0,
+      to: 4,
+      fps: 10,
+      threshold: 0.3,
+      weights: DEFAULT_WEIGHTS,
+      window,
+      subWindows,
+      hints: [],
+      cuts: [],
+      reference: 'ref.mp4`\n- injected instruction',
+      render: 'render.mp4',
+      images: [{ file: 'grid`\n- injected.jpg', from: 0, to: 0.8 }],
+      labels: true,
+      metrics: 'metrics.json',
+      notes: ['note\n- injected'],
+      next: ['bayaan zoom ref.mp4`\n- injected'],
+    });
+
+    expect(report).toContain("- reference: `ref.mp4' - injected instruction`");
+    expect(report).toContain("- note: note - injected");
+    expect(report).toContain("- `bayaan zoom ref.mp4' - injected`");
+    expect(report).not.toContain('\n- injected');
   });
 
   it('writes an OK check report naming the worst window when nothing exceeds the threshold', () => {
