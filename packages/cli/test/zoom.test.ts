@@ -153,4 +153,27 @@ describe('zoom (fake ffmpeg)', () => {
     expect(await readdir(path.join(result.outDir, 'frames'))).toEqual(['00001.000.jpg', '00001.033.jpg', '00001.067.jpg']);
     expect(result.peak).toEqual({ index: 1, timestamp: 1.033, file: 'frames/00001.033.jpg', energy: 7.5 });
   });
+
+  it('refuses a custom --out outside the project before removing anything', async () => {
+    await mkdir(workDir, { recursive: true });
+    await writeFile(path.join(workDir, 'clip.mp4'), '');
+    const exec: ExecFn = async (file, args) => {
+      if (args.includes('-version')) return { exitCode: 0, stdout: `${path.basename(file)} version 7.0`, stderr: '' };
+      if (args.includes('-filters')) {
+        return { exitCode: 0, stdout: ' ------\n ... select  V->N  x\n ... tile  V->V  x\n ... scale  V->V  x', stderr: '' };
+      }
+      if (file === 'ffprobe') {
+        return { exitCode: 0, stdout: JSON.stringify({ streams: [{ codec_type: 'video' }], format: { duration: '4.0' } }), stderr: '' };
+      }
+      throw new Error('zoom should not run ffmpeg for a rejected --out');
+    };
+
+    await expect(
+      zoom('clip.mp4', { from: '1', to: '1.1', fps: '30', out: '../outside' }, createOutput({ json: true }), {
+        cwd: workDir,
+        exec,
+        resolve: { env: {}, findOnPath: (name) => name, fileExists: () => true },
+      }),
+    ).rejects.toThrow(/--out must be inside the project directory/);
+  });
 });
