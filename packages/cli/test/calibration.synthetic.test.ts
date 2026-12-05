@@ -87,11 +87,20 @@ describe('synthetic signal accuracy & calibration suite', () => {
       '[a][b][c][d]concat=n=4:v=1:a=0,format=yuv420p[v]',
     ].join(';');
 
-    // Motion/easing fault with identical cut timestamps (2, 4, 6s): high-motion shot c (4-6s) is frozen for 1s.
+    // Motion/easing fault with identical cut timestamps (2, 4, 6s):
+    // Freeze the interior 4.25–5.75s of shot c (testsrc2-style moving sweep) while keeping 4.0s and 6.0s cuts exact.
+    const motionRefShot = `testsrc2=s=${SIZE}:r=${FPS}:d=2[c]`;
+    const motionRefGraph = [
+      shot(s.a, 'a', 2),
+      shot(s.b, 'b', 2),
+      motionRefShot,
+      shot(s.d, 'd', 2),
+      '[a][b][c][d]concat=n=4:v=1:a=0,format=yuv420p[v]',
+    ].join(';');
     const motionFaultGraph = [
       shot(s.a, 'a', 2),
       shot(s.b, 'b', 2),
-      `${s.c},trim=duration=2,loop=loop=${FPS}:size=1:start=0,setpts=N/${FPS}/TB,trim=duration=2[c]`,
+      `testsrc2=s=${SIZE}:r=${FPS}:d=2,split=3[c0][c1][c2];[c0]trim=0:0.25,setpts=PTS-STARTPTS[ca];[c1]trim=0.25:0.3,setpts=PTS-STARTPTS,loop=loop=60:size=1:start=0,setpts=N/${FPS}/TB,trim=duration=1.5[cb];[c2]trim=1.75:2,setpts=PTS-STARTPTS[cc];[ca][cb][cc]concat=n=3:v=1:a=0[c]`,
       shot(s.d, 'd', 2),
       '[a][b][c][d]concat=n=4:v=1:a=0,format=yuv420p[v]',
     ].join(';');
@@ -108,6 +117,7 @@ describe('synthetic signal accuracy & calibration suite', () => {
       makeVideo(ffmpegPath, brandGraph, 'brand-remap.mp4'),
       makeVideo(ffmpegPath, crossFpsGraph, 'cross-fps-res.mp4', 60),
       makeVideo(ffmpegPath, shift200Graph, 'shift-200ms.mp4'),
+      makeVideo(ffmpegPath, motionRefGraph, 'motion-ref.mp4'),
       makeVideo(ffmpegPath, motionFaultGraph, 'motion-fault.mp4'),
       makeVideo(ffmpegPath, weakCutGraph, 'weak-cut.mp4'),
       // 4s synthetic 120 BPM pulse track (sharp 50ms 440Hz burst every 0.5s).
@@ -163,7 +173,7 @@ describe('synthetic signal accuracy & calibration suite', () => {
   });
 
   it('ranks motion mismatch #1 when cut timestamps match (2, 4, 6s) but shot motion is frozen', async () => {
-    const check = await checkVideo({ ref: 'ref.mp4', render: 'motion-fault.mp4' }, silent, runDeps());
+    const check = await checkVideo({ ref: 'motion-ref.mp4', render: 'motion-fault.mp4' }, silent, runDeps());
 
     // Even when a pure motion freeze with constant luma stays below the 0.35 check gate,
     // the ranking still surfaces the frozen window #1 with `motion` as main component.
