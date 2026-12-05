@@ -7,6 +7,7 @@ import { listFilters, resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '..
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
 import { escapeImagePattern, runFfmpeg, type MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
+import { assertNoSymlinkWithin, isWithin } from '../safety.js';
 import { workspaceRoot } from '../workspace.js';
 import { findMotionPeak, parseMotionEnergy } from '../zoom/energy.js';
 import { DIFF_STRIP_GAIN, diffStripFilter, motionSheetFilter, probeZoomSource, zoomThumbWidth } from '../zoom/ffmpeg.js';
@@ -112,7 +113,12 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
   const outDir = options.out
     ? path.resolve(deps.cwd, options.out)
     : path.join(workspaceRoot(deps.cwd), 'zoom', zoomDirName(range));
+  if (options.out !== undefined && !isWithin(deps.cwd, outDir)) {
+    throw new BayaanError(`--out must be inside the project directory (${deps.cwd}); got ${options.out}.`);
+  }
+  await assertNoSymlinkWithin(deps.cwd, outDir, 'write');
   const framesDir = path.join(outDir, 'frames');
+  await assertNoSymlinkWithin(outDir, framesDir, 'delete');
   await rm(framesDir, { recursive: true, force: true });
   await mkdir(framesDir, { recursive: true });
 

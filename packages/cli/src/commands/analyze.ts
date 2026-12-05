@@ -12,6 +12,7 @@ import { extractFrames } from '../media/frames.js';
 import { mediaInfoSchema, probeMedia } from '../media/probe.js';
 import type { MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
+import { assertNoSymlinkWithin } from '../safety.js';
 import { displayPath, referenceDir, referenceNameFor, slugify } from '../workspace.js';
 
 export const DEFAULT_ANALYZE_FPS = 4;
@@ -106,6 +107,7 @@ export async function analyzeVideo(
   const tools: MediaTools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec: deps.exec };
 
   const dir = referenceDir(name, deps.cwd);
+  await assertNoSymlinkWithin(deps.cwd, dir, 'write');
   await mkdir(dir, { recursive: true });
   const files = {
     meta: path.join(dir, 'meta.json'),
@@ -120,7 +122,9 @@ export async function analyzeVideo(
   await writeJson(files.meta, metaFileSchema.parse({ name, source: input, ...info }));
 
   // Frames from earlier runs (possibly at another fps) are stale once the reference is re-analyzed.
-  await rm(path.join(dir, 'frames'), { recursive: true, force: true });
+  const framesRoot = path.join(dir, 'frames');
+  await assertNoSymlinkWithin(dir, framesRoot, 'delete');
+  await rm(framesRoot, { recursive: true, force: true });
   const frames = await extractFrames(tools, input, files.frames, { fps: options.fps });
 
   const scenes = await detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration });

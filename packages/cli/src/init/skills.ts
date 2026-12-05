@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BayaanError } from '../errors.js';
@@ -125,6 +125,8 @@ export async function planSkillFiles(agent: AgentId, skills: SkillSource[]): Pro
 
 /** Writes `content` to `file` unless it already holds exactly those bytes. Never deletes anything. */
 export async function writeIfChanged(file: string, content: Buffer): Promise<FileStatus> {
+  const link = await lstat(file).catch(() => undefined);
+  if (link?.isSymbolicLink()) throw new BayaanError(`refusing to write through symbolic link: ${file}`);
   const info = await stat(file).catch(() => undefined);
   if (info?.isFile()) {
     const existing = await readFile(file);

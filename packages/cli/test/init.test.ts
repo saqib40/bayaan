@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,6 +160,15 @@ describe('bayaan init: idempotency', () => {
   it('rejects a --dir that is not a directory', async () => {
     await expect(init({ dir: path.join(project, 'missing') })).rejects.toThrow(/is not a directory/);
   });
+
+  it('refuses to write skills through a symlinked agent directory', async () => {
+    const outside = path.join(project, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, path.join(project, '.claude'));
+
+    await expect(init({ agents: 'claude' })).rejects.toThrow(/symbolic link/);
+    expect(existsSync(path.join(outside, 'skills'))).toBe(false);
+  });
 });
 
 describe('skillToCursorRule', () => {
@@ -217,6 +226,15 @@ describe('ensureGitignore', () => {
     expect(afterFirst.match(/^\.bayaan\/zoom\/$/gm)).toHaveLength(1);
     expect(second).toEqual({ status: 'unchanged', added: [] });
     expect(read('.gitignore')).toBe(afterFirst);
+  });
+
+  it('refuses to append to a symlinked .gitignore', async () => {
+    const outside = path.join(project, 'outside.gitignore');
+    writeFileSync(outside, 'node_modules/\n');
+    symlinkSync(outside, path.join(project, '.gitignore'));
+
+    await expect(ensureGitignore(path.join(project, '.gitignore'))).rejects.toThrow(/symbolic link/);
+    expect(readFileSync(outside, 'utf8')).toBe('node_modules/\n');
   });
 
   it('matches the entries the `bayaan new` scaffold ignores', () => {

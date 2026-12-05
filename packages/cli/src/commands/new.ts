@@ -5,6 +5,7 @@ import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfmpeg, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { exec as defaultExec, type ExecFn } from '../ffmpeg/run.js';
 import type { Output } from '../output.js';
+import { assertNoSymlinkWithin } from '../safety.js';
 import { extractReferenceAudio } from '../scaffold/audio.js';
 import { copyReference, loadReference, resolveReference } from '../scaffold/reference.js';
 import { compositionIdFor, referenceFrames, renderProject } from '../scaffold/templates.js';
@@ -129,6 +130,7 @@ export async function scaffoldProject(
 
   for (const [file, content] of files) {
     const target = path.join(projectDir, ...file.split('/'));
+    await assertNoSymlinkWithin(projectDir, target, 'write');
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content, 'utf8');
   }

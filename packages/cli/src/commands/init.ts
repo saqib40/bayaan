@@ -7,6 +7,7 @@ import { AGENT_IDS, agentTarget, DEFAULT_AGENTS, detectAgents, isAgentId, parseA
 import { ensureGitignore } from '../init/gitignore.js';
 import { loadSkills, planSkillFiles, resolveSkillsDir, writeIfChanged, type FileStatus } from '../init/skills.js';
 import type { Output } from '../output.js';
+import { assertNoSymlinkWithin } from '../safety.js';
 import { displayPath } from '../workspace.js';
 
 export interface InitOptions {
@@ -121,11 +122,15 @@ export async function initProject(options: InitOptions = {}, overrides: Partial<
   const files: InitResult['files'] = [];
   for (const agent of agents) {
     for (const file of await planSkillFiles(agent, skills)) {
-      const status = await writeIfChanged(path.join(projectDir, ...file.path.split('/')), file.content);
+      const target = path.join(projectDir, ...file.path.split('/'));
+      await assertNoSymlinkWithin(projectDir, target, 'write');
+      const status = await writeIfChanged(target, file.content);
       files.push({ agent, skill: file.skill, path: file.path, status });
     }
   }
-  const gitignore = await ensureGitignore(path.join(projectDir, '.gitignore'));
+  const gitignorePath = path.join(projectDir, '.gitignore');
+  await assertNoSymlinkWithin(projectDir, gitignorePath, 'write');
+  const gitignore = await ensureGitignore(gitignorePath);
 
   const count = (status: FileStatus) => files.filter((file) => file.status === status).length + (gitignore.status === status ? 1 : 0);
   return initResultSchema.parse({

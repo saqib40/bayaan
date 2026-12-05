@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { BayaanError } from '../errors.js';
 import type { FileStatus } from './skills.js';
 
 export const GITIGNORE_HEADER = '# bayaan: regenerable analysis output and third-party reference media';
@@ -23,6 +24,8 @@ export interface GitignoreResult {
 
 /** Appends the bayaan entries missing from `.gitignore` (creating it if needed) as one block. Idempotent. */
 export async function ensureGitignore(file: string): Promise<GitignoreResult> {
+  const link = await lstat(file).catch(() => undefined);
+  if (link?.isSymbolicLink()) throw new BayaanError(`refusing to write through symbolic link: ${file}`);
   const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined;
     throw error;

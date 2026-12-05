@@ -6,6 +6,7 @@ import { paletteFileSchema, type PaletteFile } from '../analysis/palette.js';
 import { scenesFileSchema, type ScenesFile } from '../analysis/scenes.js';
 import { metaFileSchema, type MetaFile } from '../commands/analyze.js';
 import { BayaanError } from '../errors.js';
+import { assertNoSymlinksInTree } from '../safety.js';
 import { displayPath, referenceDir, slugify } from '../workspace.js';
 
 export interface ResolvedReference {
@@ -67,6 +68,7 @@ export async function resolveReference(rawName: string, projectDir: string, cwd:
 }
 
 export async function copyReference(from: string, to: string): Promise<void> {
+  await assertNoSymlinksInTree(from);
   await cp(from, to, { recursive: true, force: true });
 }
 
