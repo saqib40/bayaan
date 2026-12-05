@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.env
+.env.*
 .bayaan/
 # Examples ship their style spec, brief and small reference JSON (their own .gitignore drops the rest).
 !examples/*/.bayaan/
