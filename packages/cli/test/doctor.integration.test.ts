@@ -29,6 +29,7 @@ describe('bayaan doctor (built CLI)', () => {
     expect(report.ffprobe).toMatchObject({ ok: true, source: 'bundled' });
     expect(report.ffmpeg.version).toMatch(/\d/);
     expect(Object.values(report.filters.required).every(Boolean)).toBe(true);
+    expect(result.stderr).toContain('warning: using bundled ffmpeg');
   });
 
   it('bundles an ffmpeg with the filters later commands rely on', async () => {

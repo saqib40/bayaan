@@ -106,6 +106,17 @@ function describeTool(name: string, tool: ToolReport): string {
   return `[ok ] ${name} ${tool.version} (${tool.source}) ${tool.path}`;
 }
 
+/** The bundled ffmpeg is a 2018 build; warn when it is decoding untrusted reference media. */
+function warnBundledVersion(name: 'ffmpeg' | 'ffprobe', tool: ToolReport, output: Output): void {
+  if (tool.source !== 'bundled' || !tool.version) return;
+  const major = Number.parseInt(tool.version, 10);
+  if (!Number.isFinite(major) || major >= 6) return;
+  const env = name === 'ffmpeg' ? 'BAYAAN_FFMPEG' : 'BAYAAN_FFPROBE';
+  output.error(
+    `warning: using bundled ${name} ${tool.version} (old). Prefer a current system ${name} for untrusted media, or set ${env}.`,
+  );
+}
+
 export function exitCodeFor(report: DoctorReport): ExitCodeValue {
   return report.ok ? ExitCode.Ok : ExitCode.MissingDependency;
 }
@@ -120,6 +131,8 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
   output.info(`[${mark(report.node.ok)}] node ${report.node.version} (requires ${report.node.required})`);
   output.info(describeTool('ffmpeg', report.ffmpeg));
   output.info(describeTool('ffprobe', report.ffprobe));
+  warnBundledVersion('ffmpeg', report.ffmpeg, output);
+  warnBundledVersion('ffprobe', report.ffprobe, output);
   for (const [name, ok] of Object.entries(report.filters.required)) {
     output.info(`[${mark(ok)}] filter ${name} (required)`);
   }
