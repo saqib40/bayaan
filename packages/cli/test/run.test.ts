@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createExec, formatCommand, type SpawnFn } from '../src/index.js';
+import { createExec, DEFAULT_MAX_BUFFER_BYTES, DEFAULT_TIMEOUT_MS, formatCommand, type SpawnFn } from '../src/index.js';
 
 describe('createExec', () => {
   it('passes hostile file names verbatim as an argument array without a shell', async () => {
@@ -9,8 +9,43 @@ describe('createExec', () => {
 
     const result = await exec('/bin/ffmpeg', ['-i', input, '-vf', 'fps=4', 'out/%04d.png']);
 
-    expect(spawn).toHaveBeenCalledWith('/bin/ffmpeg', ['-i', input, '-vf', 'fps=4', 'out/%04d.png'], expect.objectContaining({ shell: false }));
+    expect(spawn).toHaveBeenCalledWith(
+      '/bin/ffmpeg',
+      ['-i', input, '-vf', 'fps=4', 'out/%04d.png'],
+      expect.objectContaining({
+        shell: false,
+        timeout: DEFAULT_TIMEOUT_MS,
+        maxBuffer: DEFAULT_MAX_BUFFER_BYTES,
+        killSignal: 'SIGKILL',
+      }),
+    );
     expect(result).toEqual({ exitCode: 0, stdout: 'out', stderr: '' });
+  });
+
+  it('passes per-call timeout and maxBuffer overrides to the spawn', async () => {
+    const spawn = vi.fn<SpawnFn>(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+
+    await createExec(spawn)('ffmpeg', ['-version'], { timeout: 1234, maxBuffer: 4096 });
+
+    expect(spawn).toHaveBeenCalledWith('ffmpeg', ['-version'], expect.objectContaining({ timeout: 1234, maxBuffer: 4096 }));
+  });
+
+  it('reports a timed-out command as a non-zero result with a clear message', async () => {
+    const spawn = vi.fn<SpawnFn>(async () => ({ timedOut: true, stdout: 'partial', stderr: 'stuck' }));
+
+    const result = await createExec(spawn)('/bin/ffmpeg', ['-i', 'slow.mp4'], { timeout: 2500 });
+
+    expect(result).toEqual({ exitCode: -1, stdout: 'partial', stderr: 'command timed out after 2500 ms: stuck' });
+  });
+
+  it('turns a thrown spawn error into a non-zero result', async () => {
+    const spawn = vi.fn<SpawnFn>(async () => {
+      throw new Error('spawn EACCES');
+    });
+
+    const result = await createExec(spawn)('/bin/ffmpeg', ['-version']);
+
+    expect(result).toEqual({ exitCode: -1, stdout: '', stderr: 'spawn EACCES' });
   });
 
   it('logs the command line before running it when a logger is provided', async () => {

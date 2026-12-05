@@ -10,9 +10,18 @@ export interface ExecOptions {
   /** Invoked with the printable command line before execution (used for --verbose). */
   log?: (commandLine: string) => void;
   cwd?: string;
+  /** Maximum runtime in milliseconds. Defaults to {@link DEFAULT_TIMEOUT_MS}. */
+  timeout?: number;
+  /** Maximum bytes of stdout/stderr kept in memory. Defaults to {@link DEFAULT_MAX_BUFFER_BYTES}. */
+  maxBuffer?: number;
 }
 
 export type ExecFn = (file: string, args: readonly string[], options?: ExecOptions) => Promise<ExecResult>;
+
+/** A hung decoder or renderer must not keep the CLI alive forever. */
+export const DEFAULT_TIMEOUT_MS = 30 * 60_000;
+/** ffmpeg and ffprobe are normally quiet, but a broken file can emit a lot of diagnostics. */
+export const DEFAULT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export interface SpawnOptions {
   shell: false;
@@ -20,13 +29,23 @@ export interface SpawnOptions {
   windowsHide: true;
   stripFinalNewline: true;
   cwd?: string;
+  timeout: number;
+  maxBuffer: number;
+  killSignal: NodeJS.Signals;
 }
 
 export type SpawnFn = (
   file: string,
   args: readonly string[],
   options: SpawnOptions,
-) => Promise<{ exitCode?: number; stdout: unknown; stderr: unknown; failed?: boolean; message?: string }>;
+) => Promise<{
+  exitCode?: number;
+  stdout: unknown;
+  stderr: unknown;
+  failed?: boolean;
+  message?: string;
+  timedOut?: boolean;
+}>;
 
 const SAFE_ARG = /^[\w@%+=:,./\\-]+$/;
 
@@ -49,18 +68,37 @@ const defaultSpawn: SpawnFn = (file, args, options) => execa(file, args, options
 export function createExec(spawn: SpawnFn = defaultSpawn): ExecFn {
   return async (file, args, options = {}) => {
     options.log?.(formatCommand(file, args));
-    const result = await spawn(file, [...args], {
-      shell: false,
-      reject: false,
-      windowsHide: true,
-      stripFinalNewline: true,
-      ...(options.cwd ? { cwd: options.cwd } : {}),
-    });
-    const exitCode = typeof result.exitCode === 'number' ? result.exitCode : -1;
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER_BYTES;
+    let result: Awaited<ReturnType<SpawnFn>>;
+    try {
+      result = await spawn(file, [...args], {
+        shell: false,
+        reject: false,
+        windowsHide: true,
+        stripFinalNewline: true,
+        timeout,
+        maxBuffer,
+        killSignal: 'SIGKILL',
+        ...(options.cwd ? { cwd: options.cwd } : {}),
+      });
+    } catch (error) {
+      return { exitCode: -1, stdout: '', stderr: (error as Error).message };
+    }
+    const stdout = String(result.stdout ?? '');
     const stderr = String(result.stderr ?? '');
+    if (result.timedOut) {
+      const suffix = stderr.trim() ? `: ${stderr.trim()}` : '';
+      return {
+        exitCode: -1,
+        stdout,
+        stderr: `command timed out after ${timeout} ms${suffix}`,
+      };
+    }
+    const exitCode = typeof result.exitCode === 'number' ? result.exitCode : -1;
     return {
       exitCode,
-      stdout: String(result.stdout ?? ''),
+      stdout,
       stderr: exitCode === -1 && result.message ? `${stderr}${result.message}` : stderr,
     };
   };

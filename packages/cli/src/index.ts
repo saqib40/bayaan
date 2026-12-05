@@ -13,7 +13,17 @@ export {
   type BinarySource,
   type ToolName,
 } from './ffmpeg/resolve.js';
-export { createExec, exec, formatCommand, type ExecFn, type ExecResult, type SpawnFn } from './ffmpeg/run.js';
+export {
+  createExec,
+  exec,
+  formatCommand,
+  DEFAULT_MAX_BUFFER_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  type ExecFn,
+  type ExecResult,
+  type ExecOptions,
+  type SpawnFn,
+} from './ffmpeg/run.js';
 export { assertNoSymlinkWithin, assertNoSymlinksInTree, isWithin } from './safety.js';
 export { createOutput, type Output } from './output.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
