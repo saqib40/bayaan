@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { renderRange } from '../commands/render-range.js';
 import { BayaanError } from '../errors.js';
@@ -143,6 +143,10 @@ export async function prepareSources(
   let render: PreparedSources['render'];
   if (options.render !== undefined) {
     const video = path.resolve(deps.cwd, options.render);
+    const fileInfo = await stat(video).catch(() => undefined);
+    if (!fileInfo?.isFile()) {
+      throw new BayaanError(`Render video not found or not a regular file: ${options.render}`);
+    }
     const renderInfo = await probeMedia(tools, video).catch((error: unknown) => {
       throw new BayaanError(`Render video not readable: ${options.render} (${(error as Error).message})`);
     });

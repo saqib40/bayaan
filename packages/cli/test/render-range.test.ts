@@ -268,4 +268,14 @@ describe('renderRange (fake Remotion)', () => {
     );
     expect(exec).not.toHaveBeenCalled();
   });
+
+  it('rejects an entry point that is not a regular file', async () => {
+    const exec = fakeRemotion();
+    mkdirSync(path.join(project, 'src', 'entry-dir'));
+
+    await expect(renderRange({ from: '0', to: '1', entry: 'src/entry-dir' }, output, { cwd: project, exec })).rejects.toThrow(
+      /Entry point is not a regular file: src\/entry-dir/,
+    );
+    expect(exec).not.toHaveBeenCalled();
+  });
 });

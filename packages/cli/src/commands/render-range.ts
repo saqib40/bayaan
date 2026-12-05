@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -108,8 +108,17 @@ function remotionFailure(what: string, result: ExecResult): BayaanError {
 }
 
 function requireDirectory(dir: string, label: string): void {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new BayaanError(`${label} not found: ${dir}`);
+  const info = (() => {
+    try {
+      return statSync(dir);
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!info?.isDirectory()) throw new BayaanError(`${label} not found: ${dir}`);
 }
+
+
 
 async function listCompositions(cli: RemotionCli, exec: ExecFn, projectDir: string, entry: string): Promise<CompositionInfo[]> {
   const result = await exec(cli.command, [...cli.args, ...compositionsArgs(entry)], { cwd: projectDir });
@@ -138,8 +147,19 @@ export async function renderRange(
   const projectDir = path.resolve(deps.cwd, options.project ?? '.');
   requireDirectory(projectDir, 'Project directory');
   const entry = options.entry ?? DEFAULT_ENTRY;
-  if (!existsSync(path.resolve(projectDir, entry))) {
+  const entryPath = path.resolve(projectDir, entry);
+  const entryInfo = (() => {
+    try {
+      return statSync(entryPath);
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!entryInfo) {
     throw new BayaanError(`Entry point not found: ${entry} in ${projectDir} (pass --entry <file>).`);
+  }
+  if (!entryInfo.isFile()) {
+    throw new BayaanError(`Entry point is not a regular file: ${entry} in ${projectDir} (pass --entry <file>).`);
   }
 
   const cli = resolveRemotionCli(projectDir, deps.remotion);
