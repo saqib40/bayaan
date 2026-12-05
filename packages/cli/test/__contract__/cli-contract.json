@@ -558,7 +558,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "output directory (default: .bayaan/zoom/<from>-<to>@<fps>)"
+          "description": "output directory inside the project (default: .bayaan/zoom/<from>-<to>@<fps>)"
         }
       ],
       "help": [
@@ -573,7 +573,7 @@
         "  --from <seconds>  range start in seconds",
         "  --to <seconds>    range end in seconds",
         "  --fps <fps>       extraction frame rate (1-120) (default: \"30\")",
-        "  --out <dir>       output directory (default: .bayaan/zoom/<from>-<to>@<fps>)",
+        "  --out <dir>       output directory inside the project (default: .bayaan/zoom/<from>-<to>@<fps>)",
         "  -h, --help        display help for command"
       ],
       "jsonResult": {

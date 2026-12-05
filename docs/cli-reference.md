@@ -161,7 +161,7 @@ bayaan zoom <video> --from <seconds> --to <seconds> [--fps <fps>] [--out <dir>]
 | `--from <seconds>` | | Range start |
 | `--to <seconds>` | | Range end |
 | `--fps <fps>` | `30` | Extraction frame rate (1-120) |
-| `--out <dir>` | `.bayaan/zoom/<from>-<to>@<fps>` | Output directory |
+| `--out <dir>` | `.bayaan/zoom/<from>-<to>@<fps>` | Output directory, which must stay inside the current project |
 
 Writes to the output directory:
 
@@ -194,7 +194,7 @@ bayaan new [dir] --from-ref <name> [--force]
 |---|---|---|
 | `[dir]` | current directory | Project directory |
 | `--from-ref <name>` | | Reference analyzed with `bayaan analyze` (`.bayaan/reference/<name>`) |
-| `--force` | | Scaffold into a non-empty directory, overwriting generated files |
+| `--force` | | Scaffold into a non-empty directory; existing generated files are backed up under `.bayaan/backups/<timestamp>/` and an existing `.gitignore` is merged, not replaced |
 
 The reference is read from `<dir>/.bayaan/reference/<name>/` if present; otherwise it is copied there from
 `./.bayaan/reference/<name>/` so the project is self-contained.
@@ -210,7 +210,7 @@ Writes into `<dir>`:
 | `src/scenes/SceneNN.tsx` | One stub per detected scene, naming its reference range and frames |
 | `public/audio/reference.*` | The reference audio track, wired as a timing guide (git-ignored) |
 
-- Refuses a non-empty `dir` (ignoring `.bayaan/` and `.git/`) unless `--force`. Never runs `npm install`.
+- Refuses a non-empty `dir` (ignoring `.bayaan/` and `.git/`) unless `--force`. With `--force`, differing files are backed up before they are overwritten and an existing `.gitignore` is merged. Never runs `npm install`.
 - Prints the Remotion license notice (see [licensing](licensing.md)).
 - `--json`: `{ ok, directory, reference, composition, counts, audio, files, warnings, nextSteps, license }`.
 - Exit: `0`; `1` for a missing reference or non-empty directory; `2` without ffmpeg/ffprobe.

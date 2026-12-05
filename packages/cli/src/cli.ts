@@ -70,7 +70,7 @@ export function createProgram(): Command {
     .requiredOption('--from <seconds>', 'range start in seconds')
     .requiredOption('--to <seconds>', 'range end in seconds')
     .option('--fps <fps>', 'extraction frame rate (1-120)', '30')
-    .option('--out <dir>', 'output directory (default: .bayaan/zoom/<from>-<to>@<fps>)')
+    .option('--out <dir>', 'output directory inside the project (default: .bayaan/zoom/<from>-<to>@<fps>)')
     .action(async (video: string, options: ZoomOptions, command: Command) => {
       process.exitCode = await runZoom(video, options, outputFor(command));
     });
