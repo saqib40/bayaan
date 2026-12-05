@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
       # Also holds the scaffolded projects' Remotion packages, so key on the template's pinned versions too.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.npm-cache.outputs.dir }}
           key: npm-slow-${{ runner.os }}-${{ hashFiles('package-lock.json', 'packages/cli/templates/remotion/package.json.tmpl') }}
