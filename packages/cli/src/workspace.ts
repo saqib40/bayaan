@@ -3,6 +3,15 @@ import path from 'node:path';
 /** Name of the Bayaan workspace directory at the project root. */
 export const WORKSPACE_DIR = '.bayaan';
 
+/** Ignored sidecar holding the absolute path of a reference video, kept out of the tracked meta.json. */
+export const SOURCE_SIDECAR = '.source';
+
+/** Resolves a path recorded in meta.json (absolute, or relative with either slash style). */
+export function resolveRecordedSource(source: string, baseDir: string): string {
+  if (path.isAbsolute(source)) return path.resolve(source);
+  return path.resolve(baseDir, ...source.split(/[\\/]+/).filter(Boolean));
+}
+
 export function workspaceRoot(cwd: string = process.cwd()): string {
   return path.join(cwd, WORKSPACE_DIR);
 }

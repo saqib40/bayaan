@@ -6,6 +6,7 @@ import { paletteFileSchema, type PaletteFile } from '../analysis/palette.js';
 import { scenesFileSchema, type ScenesFile } from '../analysis/scenes.js';
 import { metaFileSchema, type MetaFile } from '../commands/analyze.js';
 import { BayaanError } from '../errors.js';
+import { resolveReferenceSource } from '../reference-source.js';
 import { assertNoSymlinksInTree } from '../safety.js';
 import { displayPath, referenceDir, slugify } from '../workspace.js';
 
@@ -25,6 +26,8 @@ export interface ReferenceData {
   /** Absolute frame directory (`frames/<fps>`) with the highest sample rate, or null. */
   framesDir: string | null;
   frameNames: string[];
+  /** Absolute path of the reference video when it can still be found, or null. */
+  source: string | null;
 }
 
 async function isDirectory(target: string): Promise<boolean> {
@@ -106,5 +109,6 @@ export async function loadReference(dir: string): Promise<ReferenceData> {
     .sort((a, b) => Number(b) - Number(a));
   const framesDir = rates[0] === undefined ? null : path.join(framesRoot, rates[0]);
   const frameNames = framesDir && (await isDirectory(framesDir)) ? (await readdir(framesDir)).sort() : [];
-  return { meta, scenes, beats, palette, framesDir, frameNames };
+  const source = await resolveReferenceSource(dir, meta.source);
+  return { meta, scenes, beats, palette, framesDir, frameNames, source };
 }

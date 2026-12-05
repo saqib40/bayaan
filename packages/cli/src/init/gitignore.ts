@@ -8,7 +8,9 @@ export const GITIGNORE_HEADER = '# bayaan: regenerable analysis output and third
 export const GITIGNORE_ENTRIES: readonly string[] = [
   '.bayaan/reference/*/frames/',
   '.bayaan/reference/*/.palette-samples.rgb',
+  '.bayaan/reference/*/.source',
   '.bayaan/reference/*/contact-sheet.jpg',
+  '.bayaan/backups/',
   '.bayaan/zoom/',
   '.bayaan/diffs/',
   '.bayaan/renders/',

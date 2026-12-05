@@ -97,6 +97,7 @@ export async function scaffoldProject(
       { ffmpeg: ffmpeg.path, exec: deps.exec },
       data.meta,
       path.join(projectDir, 'public', 'audio'),
+      data.source ?? data.meta.source,
     );
     if (extraction.status === 'extracted') {
       audio = path.relative(path.join(projectDir, 'public'), extraction.file).split(path.sep).join('/');

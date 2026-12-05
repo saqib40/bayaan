@@ -13,7 +13,7 @@ import { mediaInfoSchema, probeMedia } from '../media/probe.js';
 import type { MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
 import { assertNoSymlinkWithin } from '../safety.js';
-import { displayPath, referenceDir, referenceNameFor, slugify } from '../workspace.js';
+import { SOURCE_SIDECAR, displayPath, referenceDir, referenceNameFor, slugify } from '../workspace.js';
 
 export const DEFAULT_ANALYZE_FPS = 4;
 export const DEFAULT_SCENE_THRESHOLD = 0.3;
@@ -119,7 +119,12 @@ export async function analyzeVideo(
   };
 
   const info = await probeMedia(tools, input);
-  await writeJson(files.meta, metaFileSchema.parse({ name, source: input, ...info }));
+  // The absolute path stays in an ignored sidecar so the tracked meta.json can be committed without
+  // leaking the user's home directory or reference filename.
+  const sidecar = path.join(dir, SOURCE_SIDECAR);
+  await assertNoSymlinkWithin(dir, sidecar, 'write');
+  await writeFile(sidecar, `${input}\n`, 'utf8');
+  await writeJson(files.meta, metaFileSchema.parse({ name, source: path.basename(input), ...info }));
 
   // Frames from earlier runs (possibly at another fps) are stale once the reference is re-analyzed.
   const framesRoot = path.join(dir, 'frames');

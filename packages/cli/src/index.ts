@@ -125,7 +125,17 @@ export { extractFrames, type ExtractFramesOptions, type ExtractedFrame } from '.
 export { buildContactSheet, contactSheetLayout, type ContactSheetLayout, type ContactSheetOptions } from './media/contact-sheet.js';
 export { formatTimestamp, frameFileName, parseFrameFileName, roundSeconds } from './media/time.js';
 export { runFfmpeg, type MediaTools } from './media/tools.js';
-export { WORKSPACE_DIR, workspaceRoot, referenceDir, referenceNameFor, slugify, displayPath } from './workspace.js';
+export {
+  WORKSPACE_DIR,
+  SOURCE_SIDECAR,
+  workspaceRoot,
+  referenceDir,
+  referenceNameFor,
+  slugify,
+  displayPath,
+  resolveRecordedSource,
+} from './workspace.js';
+export { resolveReferenceSource } from './reference-source.js';
 export { diffRange, runDiff, DEFAULT_DIFF_FPS, type DiffOptions, type DiffResult, type DiffMetrics } from './commands/diff.js';
 export { checkVideo, runCheck, DEFAULT_CHECK_FPS, DEFAULT_CHECK_WINDOW, type CheckOptions, type CheckResult, type CheckMetrics } from './commands/check.js';
 export { matchCuts, mergeCuts, cutPenalty, STRONG_CUT_SCORE, WEAK_CUT_SCORE, type CutEvent, type CutStatus, type DetectedCut } from './diff/cuts.js';

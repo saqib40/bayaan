@@ -31,11 +31,12 @@ export async function extractReferenceAudio(
   tools: Pick<MediaTools, 'ffmpeg' | 'exec'>,
   meta: MetaFile,
   outDir: string,
+  source: string = meta.source,
 ): Promise<AudioExtraction> {
   const stream = meta.audioStreams[0];
   if (!stream) return { status: 'none' };
-  if (!(await stat(meta.source).catch(() => undefined))?.isFile()) {
-    return { status: 'skipped', reason: `reference video ${meta.source} no longer exists; audio was not extracted` };
+  if (!(await stat(source).catch(() => undefined))?.isFile()) {
+    return { status: 'skipped', reason: `reference video ${source} no longer exists; audio was not extracted` };
   }
 
   await mkdir(outDir, { recursive: true });
@@ -51,7 +52,7 @@ export async function extractReferenceAudio(
   let lastError = '';
   for (const attempt of attempts) {
     const file = path.join(outDir, `${AUDIO_BASENAME}.${attempt.ext}`);
-    const args = [...FFMPEG_BASE_ARGS, '-i', meta.source, '-map', `0:${stream.index}`, '-vn', ...attempt.codec, file];
+    const args = [...FFMPEG_BASE_ARGS, '-i', source, '-map', `0:${stream.index}`, '-vn', ...attempt.codec, file];
     const result = await tools.exec(tools.ffmpeg, args);
     if (result.exitCode === 0) return { status: 'extracted', file, method: attempt.method };
     lastError = result.stderr.trim().split(/\r?\n/).slice(-3).join(' ');

@@ -85,6 +85,8 @@ describe('bayaan analyze (built CLI)', () => {
 
     const meta = metaFileSchema.parse(readJson(summary.files.meta));
     expect(meta.audioStreams).toHaveLength(1);
+    expect(meta.source).toBe('Synthetic Spot.mp4');
+    expect(readFileSync(path.join(workDir, summary.directory, '.source'), 'utf8').trim()).toBe(path.join(workDir, 'Synthetic Spot.mp4'));
 
     const frameNames = readdirSync(path.join(workDir, summary.files.frames)).sort();
     expect(Math.abs(frameNames.length - DURATION * 4)).toBeLessThanOrEqual(1);
@@ -108,7 +110,7 @@ describe('bayaan analyze (built CLI)', () => {
     expect(Math.max(...(dominant[2] ?? [255]))).toBeLessThan(35); // black
 
     expect(existsSync(path.join(workDir, summary.files.contactSheet))).toBe(true);
-    expect(readdirSync(path.join(workDir, summary.directory)).filter((n) => n.startsWith('.'))).toEqual([]);
+    expect(readdirSync(path.join(workDir, summary.directory)).filter((n) => n.startsWith('.'))).toEqual(['.source']);
   });
 
   it('re-analyzing replaces earlier output, including frames sampled at another fps', async () => {

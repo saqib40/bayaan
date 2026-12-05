@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { BayaanError } from '../errors.js';
+import { resolveReferenceSource } from '../reference-source.js';
 import { displayPath, referenceDir, slugify } from '../workspace.js';
 
 export interface ReferenceVideo {
@@ -38,9 +39,11 @@ async function videoFromMeta(name: string, metaPath: string, cwd: string): Promi
       `${displayPath(metaPath, cwd)} does not record the reference video; re-run \`bayaan analyze <video> --name ${name}\` or pass --ref <video>.`,
     );
   }
-  const video = path.resolve(path.dirname(metaPath), source);
-  if (!(await isFile(video))) {
-    throw new BayaanError(`Reference video for "${name}" not found at ${video}; pass --ref <video> or re-run \`bayaan analyze\`.`);
+  const video = await resolveReferenceSource(path.dirname(metaPath), source, [cwd]);
+  if (!video) {
+    throw new BayaanError(
+      `Reference video for "${name}" (${source}) was not found; pass --ref <video> or re-run \`bayaan analyze\`.`,
+    );
   }
   return { name, video };
 }
