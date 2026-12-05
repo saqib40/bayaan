@@ -6,6 +6,7 @@ import { analyzeResultSchema } from '../../src/commands/analyze.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
 import { initResultSchema } from '../../src/commands/init.js';
 import { newResultSchema } from '../../src/commands/new.js';
+import { startResultSchema } from '../../src/commands/start.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
 import { zoomResultSchema } from '../../src/commands/zoom.js';
 import { checkResultSchema, diffResultSchema } from '../../src/diff/schemas.js';
@@ -17,6 +18,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   zoom: zoomResultSchema,
   analyze: analyzeResultSchema,
   new: newResultSchema,
+  start: startResultSchema,
   'render-range': renderRangeResultSchema,
   diff: diffResultSchema,
   check: checkResultSchema,

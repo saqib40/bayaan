@@ -80,9 +80,19 @@ function resolveName(video: string, name: string | undefined): string {
   return slug;
 }
 
-async function assertVideoFile(video: string): Promise<void> {
-  const info = await stat(video).catch(() => undefined);
-  if (!info?.isFile()) throw new BayaanError(`Video not found: ${video}`);
+/** Rejects HTTP(S) URLs early with an actionable local-file message, then verifies `video` is a regular file. */
+export async function assertLocalVideoInput(rawInput: string, resolvedPath: string): Promise<void> {
+  if (/^(https?:\/\/|www\.)/i.test(rawInput.trim())) {
+    throw new BayaanError(
+      `Bayaan only analyzes local video files, not URLs (${rawInput}). Download the clip locally first, then pass its file path.`,
+    );
+  }
+  const info = await stat(resolvedPath).catch(() => undefined);
+  if (!info?.isFile()) throw new BayaanError(`Video not found: ${resolvedPath}`);
+}
+
+export function resolveReferenceName(video: string, name: string | undefined): string {
+  return resolveName(video, name);
 }
 
 /** Analyzes a reference video into `.bayaan/reference/<name>/`, overwriting any previous analysis. */
@@ -99,7 +109,7 @@ export async function analyzeVideo(
   }
   const options = parsed.data;
   const input = path.resolve(deps.cwd, video);
-  await assertVideoFile(input);
+  await assertLocalVideoInput(video, input);
   const name = resolveName(video, options.name);
 
   const resolveDeps = { exec: deps.exec, ...deps.resolve };
@@ -130,21 +140,23 @@ export async function analyzeVideo(
   const framesRoot = path.join(dir, 'frames');
   await assertNoSymlinkWithin(dir, framesRoot, 'delete');
   await rm(framesRoot, { recursive: true, force: true });
-  const frames = await extractFrames(tools, input, files.frames, { fps: options.fps });
 
-  const scenes = await detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration });
-  await writeJson(files.scenes, scenes);
+  const [frames, scenes, beats, samples] = await Promise.all([
+    extractFrames(tools, input, files.frames, { fps: options.fps }),
+    detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration }),
+    detectBeats(tools, input, info.audioStreams[0]?.index ?? null),
+    sampleFrames(tools, input, path.join(dir, '.palette-samples.rgb'), options.fps),
+  ]);
 
-  const beats = await detectBeats(tools, input, info.audioStreams[0]?.index ?? null);
-  await writeJson(files.beats, beats);
-
-  const samples = await sampleFrames(tools, input, path.join(dir, '.palette-samples.rgb'), options.fps);
-  await writeJson(files.palette, buildPalette(samples, scenes.scenes, options.fps));
-
-  await buildContactSheet(tools, input, files.contactSheet, {
-    duration: info.duration,
-    tiles: Math.min(MAX_CONTACT_SHEET_TILES, Math.max(1, frames.length)),
-  });
+  await Promise.all([
+    writeJson(files.scenes, scenes),
+    writeJson(files.beats, beats),
+    writeJson(files.palette, buildPalette(samples, scenes.scenes, options.fps)),
+    buildContactSheet(tools, input, files.contactSheet, {
+      duration: info.duration,
+      tiles: Math.min(MAX_CONTACT_SHEET_TILES, Math.max(1, frames.length)),
+    }),
+  ]);
 
   const rel = (target: string) => displayPath(target, deps.cwd);
   return analyzeResultSchema.parse({
@@ -197,5 +209,12 @@ export async function runAnalyze(
   );
   output.info(`  palette  ${counts.scenes} scene${counts.scenes === 1 ? '' : 's'} → ${files.palette}`);
   output.info(`  overview ${files.contactSheet}`);
+  if (counts.cuts === 0 && meta.duration > 5) {
+    output.info(
+      `  tip      no cuts detected at threshold ${result.sceneThreshold}; try \`--scene-threshold 0.2\` for subtle transitions.`,
+    );
+  } else if (counts.cuts >= 3 && meta.duration / Math.max(1, counts.scenes) < 0.6 && result.analysisFps < 8) {
+    output.info(`  tip      fast cuts detected; consider re-running with \`--fps 8\` so short shots are not skipped.`);
+  }
   return ExitCode.Ok;
 }

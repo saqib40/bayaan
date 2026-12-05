@@ -51,24 +51,27 @@
     "Turn a reference video into your own Remotion video.",
     "",
     "Options:",
-    "  -V, --version              output the version number",
-    "  --json                     print machine-readable JSON output",
-    "  --verbose                  log underlying ffmpeg/ffprobe/remotion commands to stderr",
-    "  -h, --help                 display help for command",
+    "  -V, --version                  output the version number",
+    "  --json                         print machine-readable JSON output",
+    "  --verbose                      log underlying ffmpeg/ffprobe/remotion commands to stderr",
+    "  -h, --help                     display help for command",
     "",
     "Commands:",
-    "  doctor                     Check Node, ffmpeg/ffprobe and Remotion availability",
-    "  init [options]             Install the bayaan agent skills into this project and add .gitignore entries",
-    "  zoom [options] <video>     Re-extract one time range at high fps with a motion contact sheet and frame-difference",
-    "                             strip",
-    "  analyze [options] <video>  Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats, palette)",
-    "  new [options] [dir]        Scaffold a Remotion project whose timing, size, palette and audio match an analyzed",
-    "                             reference",
-    "  render-range [options]     Render only the frames of a Remotion composition needed to sample one time range",
-    "  diff [options]             Compare one time range of the render against the reference: side-by-side grids,",
-    "                             metrics.json and report.md",
-    "  check [options]            Whole-video coarse diff that ranks sliding windows by drift",
-    "  help [command]             display help for command"
+    "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
+    "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
+    "  zoom [options] <video>         Re-extract one time range at high fps with a motion contact sheet and frame-difference",
+    "                                 strip",
+    "  analyze [options] <video>      Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats,",
+    "                                 palette)",
+    "  new [options] [dir]            Scaffold a Remotion project whose timing, size, palette and audio match an analyzed",
+    "                                 reference",
+    "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
+    "                                 step",
+    "  render-range [options]         Render only the frames of a Remotion composition needed to sample one time range",
+    "  diff [options]                 Compare one time range of the render against the reference: side-by-side grids,",
+    "                                 metrics.json and report.md",
+    "  check [options]                Whole-video coarse diff that ranks sliding windows by drift",
+    "  help [command]                 display help for command"
   ],
   "commands": [
     {
@@ -1102,6 +1105,657 @@
           "files",
           "warnings",
           "nextSteps",
+          "license"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "start",
+      "description": "Analyze a reference video, scaffold a Remotion project and install agent skills in one step",
+      "arguments": [
+        {
+          "name": "video",
+          "description": "path to the local reference video",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "dir",
+          "description": "project directory (default: ./<reference-name>)",
+          "required": false,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--name <name>",
+          "long": "--name",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "reference name (default: slug of the file name)"
+        },
+        {
+          "flags": "--fps <fps>",
+          "long": "--fps",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "4",
+          "choices": null,
+          "description": "frames per second to extract"
+        },
+        {
+          "flags": "--scene-threshold <score>",
+          "long": "--scene-threshold",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.3",
+          "choices": null,
+          "description": "scene-change score (0-1) above which a cut is detected"
+        },
+        {
+          "flags": "--agents <list>",
+          "long": "--agents",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else prompt, else all)"
+        },
+        {
+          "flags": "--yes",
+          "long": "--yes",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "never prompt: use detected agents, else all"
+        },
+        {
+          "flags": "--force",
+          "long": "--force",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "scaffold into a non-empty directory, backing up existing generated files before overwriting"
+        },
+        {
+          "flags": "--install",
+          "long": "--install",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "run `npm install` inside the new project directory"
+        }
+      ],
+      "help": [
+        "Usage: bayaan start [options] <video> [dir]",
+        "",
+        "Analyze a reference video, scaffold a Remotion project and install agent skills in one step",
+        "",
+        "Arguments:",
+        "  video                      path to the local reference video",
+        "  dir                        project directory (default: ./<reference-name>)",
+        "",
+        "Options:",
+        "  --name <name>              reference name (default: slug of the file name)",
+        "  --fps <fps>                frames per second to extract (default: \"4\")",
+        "  --scene-threshold <score>  scene-change score (0-1) above which a cut is detected (default: \"0.3\")",
+        "  --agents <list>            comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default:",
+        "                             detected, else prompt, else all)",
+        "  --yes                      never prompt: use detected agents, else all",
+        "  --force                    scaffold into a non-empty directory, backing up existing generated files before overwriting",
+        "  --install                  run `npm install` inside the new project directory",
+        "  -h, --help                 display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "directory": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "name": {
+                "type": "string"
+              },
+              "video": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "duration": {
+                    "type": "number"
+                  },
+                  "fps": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "number"
+                  },
+                  "height": {
+                    "type": "number"
+                  },
+                  "audioStreams": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "duration",
+                  "fps",
+                  "width",
+                  "height",
+                  "audioStreams"
+                ],
+                "additionalProperties": false
+              },
+              "files": {
+                "type": "object",
+                "properties": {
+                  "meta": {
+                    "type": "string"
+                  },
+                  "frames": {
+                    "type": "string"
+                  },
+                  "scenes": {
+                    "type": "string"
+                  },
+                  "beats": {
+                    "type": "string"
+                  },
+                  "palette": {
+                    "type": "string"
+                  },
+                  "contactSheet": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "meta",
+                  "frames",
+                  "scenes",
+                  "beats",
+                  "palette",
+                  "contactSheet"
+                ],
+                "additionalProperties": false
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "frames": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "scenes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "cuts": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "beats": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "frames",
+                  "scenes",
+                  "cuts",
+                  "beats"
+                ],
+                "additionalProperties": false
+              },
+              "analysisFps": {
+                "type": "number"
+              },
+              "sceneThreshold": {
+                "type": "number"
+              },
+              "bpm": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "name",
+              "video",
+              "directory",
+              "meta",
+              "files",
+              "counts",
+              "analysisFps",
+              "sceneThreshold",
+              "bpm"
+            ],
+            "additionalProperties": false
+          },
+          "project": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "directory": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "directory": {
+                    "type": "string"
+                  },
+                  "copiedFrom": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "directory",
+                  "copiedFrom"
+                ],
+                "additionalProperties": false
+              },
+              "composition": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "fps": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "durationInFrames": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "fps",
+                  "width",
+                  "height",
+                  "durationInFrames"
+                ],
+                "additionalProperties": false
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "scenes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "beats": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "scenes",
+                  "beats"
+                ],
+                "additionalProperties": false
+              },
+              "audio": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "nextSteps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "license": {
+                "type": "object",
+                "properties": {
+                  "notice": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string",
+                    "const": "https://remotion.dev/license"
+                  }
+                },
+                "required": [
+                  "notice",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ok",
+              "directory",
+              "reference",
+              "composition",
+              "counts",
+              "audio",
+              "files",
+              "warnings",
+              "nextSteps",
+              "license"
+            ],
+            "additionalProperties": false
+          },
+          "init": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "directory": {
+                "type": "string"
+              },
+              "selection": {
+                "type": "string",
+                "enum": [
+                  "flag",
+                  "detected",
+                  "prompt",
+                  "default"
+                ]
+              },
+              "detected": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "copilot",
+                    "cursor",
+                    "opencode",
+                    "cursor-rules"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "copilot",
+                        "cursor",
+                        "opencode",
+                        "cursor-rules"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "directory": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "directory"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "copilot",
+                        "cursor",
+                        "opencode",
+                        "cursor-rules"
+                      ]
+                    },
+                    "skill": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "created",
+                        "updated",
+                        "unchanged"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "agent",
+                    "skill",
+                    "path",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "gitignore": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "created",
+                      "updated",
+                      "unchanged"
+                    ]
+                  },
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "status",
+                  "added"
+                ],
+                "additionalProperties": false
+              },
+              "summary": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "updated": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "unchanged": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "unchanged"
+                ],
+                "additionalProperties": false
+              },
+              "nextSteps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "directory",
+              "selection",
+              "detected",
+              "agents",
+              "skills",
+              "files",
+              "gitignore",
+              "summary",
+              "nextSteps"
+            ],
+            "additionalProperties": false
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "nextSteps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "license": {
+            "type": "object",
+            "properties": {
+              "notice": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "const": "https://remotion.dev/license"
+              }
+            },
+            "required": [
+              "notice",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ok",
+          "directory",
+          "reference",
+          "project",
+          "init",
+          "installed",
+          "prompt",
+          "nextSteps",
+          "warnings",
           "license"
         ],
         "additionalProperties": false

@@ -9,6 +9,7 @@ import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from
 import { runDoctor } from './commands/doctor.js';
 import { runInit, type InitOptions } from './commands/init.js';
 import { runNew } from './commands/new.js';
+import { runStart, type StartOptions } from './commands/start.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
@@ -107,6 +108,22 @@ export function createProgram(): Command {
       process.exitCode = await runNew(output, dir, options, {
         exec: (file, args, opts) => exec(file, args, { log: (line) => output.debug(`$ ${line}`), ...opts }),
       });
+    });
+
+  program
+    .command('start')
+    .description('Analyze a reference video, scaffold a Remotion project and install agent skills in one step')
+    .argument('<video>', 'path to the local reference video')
+    .argument('[dir]', 'project directory (default: ./<reference-name>)')
+    .option('--name <name>', 'reference name (default: slug of the file name)')
+    .option('--fps <fps>', 'frames per second to extract', '4')
+    .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
+    .option('--agents <list>', `comma-separated agents: ${AGENT_IDS.join(', ')}, all (default: detected, else prompt, else all)`)
+    .option('--yes', 'never prompt: use detected agents, else all')
+    .option('--force', 'scaffold into a non-empty directory, backing up existing generated files before overwriting')
+    .option('--install', 'run `npm install` inside the new project directory')
+    .action(async (video: string, dir: string | undefined, options: StartOptions, command: Command) => {
+      process.exitCode = await runStart(outputFor(command), video, dir, options);
     });
 
   program

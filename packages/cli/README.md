@@ -12,6 +12,7 @@ the drift, repair it, then improvise.
 Bayaan is a deterministic CLI (no LLM inside) plus a set of agent skills. The CLI does the measuring; your coding
 agent (Claude Code, GitHub Copilot, Cursor or OpenCode) does the creative work by following the skills.
 
+- `bayaan start` runs `analyze`, `new` and `init` in one step (add `--install` to run `npm install` too).
 - `bayaan analyze` breaks a reference into timestamped frames, cuts, beats, a palette and a contact sheet.
 - `bayaan new` scaffolds a Remotion project with the reference's size, fps, duration, cuts, palette and audio
   already wired into `src/timeline.ts` and one scene stub per cut.
@@ -45,22 +46,18 @@ permissions, PATH and platform notes.
 
 ## Quickstart
 
-In a separate working folder, analyze a local video you have permission to use:
+In a folder where you want to create your video project, point `bayaan start` at a local reference video you have
+permission to use:
 
 ```bash
-mkdir my-ad
-cd my-ad
-bayaan doctor
-bayaan analyze /absolute/path/to/reference.mp4 --name ref
-bayaan new video --from-ref ref
+bayaan start /absolute/path/to/reference.mp4 video --install --yes
 cd video
-npm install
-bayaan init --yes
 npx skills add remotion-dev/skills
 ```
 
+Or run each step individually (`bayaan doctor`, `bayaan analyze`, `bayaan new`, `npm install`, `bayaan init`).
 Replace the video path with your own (on Windows, for example, `"C:\Videos\reference.mp4"`). Reference videos must
-be local files. `init --yes` installs Bayaan's four skills for all supported agents (use `--agents claude`,
+be local files. `--yes` installs Bayaan's four skills for all supported agents (pass `--agents claude`,
 `--agents copilot`, `--agents cursor` or `--agents opencode` to choose one), and `npx skills add remotion-dev/skills`
 adds the official `remotion-best-practices` skill that Bayaan defers to for Remotion code.
 

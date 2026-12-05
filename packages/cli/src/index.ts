@@ -83,6 +83,15 @@ export {
   type NewResult,
 } from './commands/new.js';
 export {
+  startProject,
+  runStart,
+  buildAgentPrompt,
+  startResultSchema,
+  type StartOptions,
+  type StartResult,
+  type StartDeps,
+} from './commands/start.js';
+export {
   renderRange,
   runRenderRange,
   renderRangeMetaSchema,

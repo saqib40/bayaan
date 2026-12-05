@@ -162,6 +162,15 @@ export async function runCheck(options: CheckOptions, output: Output, overrides:
     output.info(`  ${index + 1}. ${window.from.toFixed(2)}–${window.to.toFixed(2)}s  score ${window.score.toFixed(3)}${flag}  (${window.score > 0 ? window.main : 'no drift'})${window.hints[0] ? `  ${window.hints[0].message}` : ''}`);
   }
   for (const note of result.notes) output.info(`  note: ${note}`);
+  if (
+    result.drift &&
+    result.cuts.every((c) => c.status === 'matched' && Math.abs(c.offset ?? 0) <= 0.04) &&
+    result.windows.filter((w) => w.score > result.threshold).every((w) => w.main !== 'cuts' && w.main !== 'motion')
+  ) {
+    output.info(
+      '  note: all cuts match (<=0.04s) and remaining drift is colour/luma/SSIM only — for footage-heavy recreations this may be intentional content difference.',
+    );
+  }
   output.info(`  report:  ${displayPath(result.files.report, cwd)}`);
   output.info(`  metrics: ${displayPath(result.files.metrics, cwd)}`);
   if (result.drift && result.top[0]) output.info(`  next:    ${result.top[0].next[1]}`);

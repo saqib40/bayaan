@@ -4,7 +4,7 @@ Every `bayaan` command, its options, what it writes and how it exits. This page 
 `bayaan <command> --help`; the CLI contract snapshot (`packages/cli/test/__contract__/cli-contract.json`) is the
 machine-checked source of truth.
 
-Install Bayaan from source using the [installation guide](installation.md); the npm release is pending.
+Install Bayaan with `npm install -g bayaan` (see [installation guide](installation.md)).
 
 ```text
 bayaan [--json] [--verbose] <command> [options]
@@ -218,6 +218,34 @@ Writes into `<dir>`:
 ```bash
 bayaan new video --from-ref ref
 cd video && npm install
+```
+
+## `bayaan start`
+
+Analyze a local reference video, scaffold a Remotion project and install agent skills in one step.
+
+```text
+bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <score>] [--agents <list>] [--yes] [--force] [--install]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<video>` | | Path to the local reference video (URLs are rejected) |
+| `[dir]` | `./<reference-name>` | Project directory |
+| `--name <name>` | slug of the file name | Reference name |
+| `--fps <fps>` | `4` | Frames per second to extract |
+| `--scene-threshold <score>` | `0.3` | Scene-change score (0-1) above which a cut is detected |
+| `--agents <list>` | detected, else prompt, else all | Agents to configure via `init` |
+| `--yes` | | Never prompt during `init` |
+| `--force` | | Scaffold into a non-empty directory (backing up differing generated files) |
+| `--install` | | Run `npm install` inside the new project directory |
+
+- Prints a ready-to-copy agent prompt for the created project.
+- `--json`: `{ ok, directory, reference, project, init, installed, prompt, nextSteps, warnings, license }`.
+- Exit: `0`; `1` for a URL, missing video, non-empty target directory without `--force`, or failed `npm install`; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan start ~/refs/launch.mp4 video --install --yes
 ```
 
 ## `bayaan render-range`
