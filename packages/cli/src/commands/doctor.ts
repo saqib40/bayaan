@@ -109,8 +109,10 @@ function describeTool(name: string, tool: ToolReport): string {
 /** The bundled ffmpeg is a 2018 build; warn when it is decoding untrusted reference media. */
 function warnBundledVersion(name: 'ffmpeg' | 'ffprobe', tool: ToolReport, output: Output): void {
   if (tool.source !== 'bundled' || !tool.version) return;
-  const major = Number.parseInt(tool.version, 10);
-  if (!Number.isFinite(major) || major >= 6) return;
+  const match = /^[nv]?(\d+)\./i.exec(tool.version);
+  const major = match ? Number.parseInt(match[1] as string, 10) : NaN;
+  // Treat snapshot/git tags (e.g. "N-92718-g..." on Linux/Windows static builds) as old bundled builds too.
+  if (Number.isFinite(major) && major >= 6) return;
   const env = name === 'ffmpeg' ? 'BAYAAN_FFMPEG' : 'BAYAAN_FFPROBE';
   output.error(
     `warning: using bundled ${name} ${tool.version} (old). Prefer a current system ${name} for untrusted media, or set ${env}.`,
