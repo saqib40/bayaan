@@ -21,18 +21,22 @@ export function referenceDir(name: string, cwd: string = process.cwd()): string 
   return path.join(workspaceRoot(cwd), 'reference', name);
 }
 
+/** Windows reserves these names for devices, with or without an extension. */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+
 /**
  * Converts arbitrary text (e.g. a video file name) into a filesystem-safe slug:
  * lowercase ASCII letters, digits and single hyphens. Returns '' when nothing usable remains.
  */
 export function slugify(text: string, maxLength = 64): string {
-  return text
+  const slug = text
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .slice(0, maxLength)
     .replace(/^-+|-+$/g, '');
+  return WINDOWS_RESERVED.test(slug) ? `ref-${slug}` : slug;
 }
 
 /** Default reference name for a video path: the slug of its file name without extension. */

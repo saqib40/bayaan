@@ -8,6 +8,11 @@ describe('slugify / referenceNameFor', () => {
     ['  --Café Crème--  ', 'cafe-creme'],
     ['my clip; rm -rf ~', 'my-clip-rm-rf'],
     ['../../etc/passwd', 'etc-passwd'],
+    ['CON', 'ref-con'],
+    ['aux', 'ref-aux'],
+    ['COM1', 'ref-com1'],
+    ['lpt9', 'ref-lpt9'],
+    ['con-artist', 'con-artist'],
   ])('slugifies %j as %j', (input, expected) => {
     expect(slugify(input)).toBe(expected);
   });
