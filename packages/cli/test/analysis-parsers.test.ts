@@ -5,6 +5,7 @@ import {
   dominantColors,
   estimateBpm,
   parseEnvelope,
+  parseMetadataPrint,
   parseProbeOutput,
   parseSceneCuts,
   pickOnsets,
@@ -49,6 +50,17 @@ describe('parseProbeOutput', () => {
 
     expect(() => parseProbeOutput(json)).toThrow(BayaanError);
     expect(() => parseProbeOutput(json)).toThrow(/no video stream/);
+  });
+});
+
+describe('parseMetadataPrint', () => {
+  it('stores ffmpeg keys as plain data, including __proto__ and constructor', () => {
+    const frames = parseMetadataPrint('frame:0 pts:0 pts_time:0\n__proto__=polluted\nconstructor=also-data');
+
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.values.__proto__).toBe('polluted');
+    expect(frames[0]?.values.constructor).toBe('also-data');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
 

@@ -19,7 +19,8 @@ export function parseMetadataPrint(text: string): MetadataFrame[] {
     if (!line) continue;
     const frameMatch = FRAME_LINE.exec(line);
     if (frameMatch) {
-      frames.push({ frame: Number(frameMatch[1]), ptsTime: Number(frameMatch[2]), values: {} });
+      // Null prototype: ffmpeg keys such as `__proto__` stay ordinary data.
+      frames.push({ frame: Number(frameMatch[1]), ptsTime: Number(frameMatch[2]), values: Object.create(null) as Record<string, string> });
       continue;
     }
     const valueMatch = VALUE_LINE.exec(line);
