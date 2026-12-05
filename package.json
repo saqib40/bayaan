@@ -15,6 +15,8 @@
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:slow": "npm run test:slow --workspace bayaan",
+    "bench": "npm run bench --workspace bayaan",
+    "bench:corpus": "npm run bench:corpus --workspace bayaan",
     "contract:update": "npm run contract:update --workspace bayaan",
     "changeset": "changeset",
     "version": "changeset version && npm install --package-lock-only --no-audit --no-fund",

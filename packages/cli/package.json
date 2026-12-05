@@ -59,6 +59,10 @@
     "test": "vitest run",
     "pretest:slow": "npm run build",
     "test:slow": "vitest run --mode slow test/new.integration.test.ts test/render-range.integration.test.ts test/init.pack.integration.test.ts",
+    "prebench": "npm run build",
+    "bench": "node scripts/perf-bench.mjs",
+    "prebench:corpus": "npm run build",
+    "bench:corpus": "node scripts/phase2-calibration.mjs",
     "contract:update": "node scripts/update-contract.mjs"
   },
   "dependencies": {
