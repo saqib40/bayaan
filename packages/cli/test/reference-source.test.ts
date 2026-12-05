@@ -18,7 +18,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('resolveRecordedSource', () => {
   it('keeps absolute paths and resolves relative paths with either slash style', () => {
-    expect(resolveRecordedSource('/videos/ref.mp4', root)).toBe('/videos/ref.mp4');
+    expect(resolveRecordedSource('/videos/ref.mp4', root)).toBe(path.resolve('/videos/ref.mp4'));
     expect(resolveRecordedSource('clips/ref.mp4', root)).toBe(path.join(root, 'clips', 'ref.mp4'));
     expect(resolveRecordedSource('..\\..\\clips\\ref.mp4', root)).toBe(path.resolve(root, '..', '..', 'clips', 'ref.mp4'));
   });
