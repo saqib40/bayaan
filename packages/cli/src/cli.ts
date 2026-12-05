@@ -95,7 +95,7 @@ export function createProgram(): Command {
     .description('Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference')
     .argument('[dir]', 'project directory (default: current directory)')
     .requiredOption('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
-    .option('--force', 'scaffold into a non-empty directory, overwriting generated files')
+    .option('--force', 'scaffold into a non-empty directory, backing up existing generated files before overwriting')
     .addHelpText(
       'after',
       '\nThe reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +

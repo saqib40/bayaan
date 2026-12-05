@@ -1,4 +1,4 @@
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
@@ -6,6 +6,7 @@ import { resolveFfmpeg, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { exec as defaultExec, type ExecFn } from '../ffmpeg/run.js';
 import type { Output } from '../output.js';
 import { assertNoSymlinkWithin } from '../safety.js';
+import { ensureGitignore } from '../init/gitignore.js';
 import { extractReferenceAudio } from '../scaffold/audio.js';
 import { copyReference, loadReference, resolveReference } from '../scaffold/reference.js';
 import { compositionIdFor, referenceFrames, renderProject } from '../scaffold/templates.js';
@@ -128,11 +129,36 @@ export async function scaffoldProject(
     audio,
   });
 
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupDir = path.join(projectDir, WORKSPACE_DIR, 'backups', stamp);
+  let backups = 0;
   for (const [file, content] of files) {
     const target = path.join(projectDir, ...file.split('/'));
     await assertNoSymlinkWithin(projectDir, target, 'write');
+    const info = await stat(target).catch(() => undefined);
+
+    // A scaffolded .gitignore is merged, never replaced, so a project's own ignore rules survive --force.
+    if (file === '.gitignore' && info?.isFile()) {
+      await ensureGitignore(target);
+      continue;
+    }
+
+    if (info?.isFile()) {
+      const existing = await readFile(target);
+      if (!existing.equals(Buffer.from(content, 'utf8'))) {
+        const backup = path.join(backupDir, ...file.split('/'));
+        await mkdir(path.dirname(backup), { recursive: true });
+        await copyFile(target, backup);
+        backups += 1;
+      }
+    }
+
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content, 'utf8');
+  }
+  if (backups > 0) {
+    const where = displayPath(backupDir, deps.cwd);
+    warnings.push(`backed up ${backups} existing file${backups === 1 ? '' : 's'} to ${where}/ before overwriting.`);
   }
 
   const nextSteps = [

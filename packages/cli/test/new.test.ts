@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -181,6 +181,28 @@ describe('scaffoldProject', () => {
     await scaffoldProject('busy', { fromRef: 'demo', force: true }, { cwd });
     expect(read('busy', 'notes.txt')).toBe('keep');
     expect(existsSync(path.join(cwd, 'busy', 'src', 'Root.tsx'))).toBe(true);
+  });
+
+  it('merges .gitignore and backs up other user files before --force overwrites them', async () => {
+    const project = path.join(cwd, 'spot');
+    mkdirSync(path.join(project, 'src'), { recursive: true });
+    writeFileSync(path.join(project, 'package.json'), '{"name":"custom"}\n');
+    writeFileSync(path.join(project, '.gitignore'), 'node_modules/\nmy-private-folder/\n');
+    writeFileSync(path.join(project, 'README.md'), '# My project\n');
+
+    const result = await scaffoldProject('spot', { fromRef: 'demo', force: true }, { cwd });
+
+    expect(read('spot', '.gitignore')).toContain('my-private-folder/');
+    expect(read('spot', '.gitignore')).toContain('.bayaan/zoom/');
+    expect(JSON.parse(read('spot', 'package.json'))).toMatchObject({ name: 'spot' });
+    expect(read('spot', 'README.md')).toContain('scaffolded by [bayaan]');
+
+    const backups = readdirSync(path.join(project, '.bayaan', 'backups'), { recursive: true }) as string[];
+    expect(backups.some((file) => file.endsWith(path.join('package.json')))).toBe(true);
+    expect(backups.some((file) => file.endsWith(path.join('README.md')))).toBe(true);
+    const backupPackage = backups.find((file) => file.endsWith(path.join('package.json'))) as string;
+    expect(readFileSync(path.join(project, '.bayaan', 'backups', backupPackage), 'utf8')).toBe('{"name":"custom"}\n');
+    expect(result.warnings.join(' ')).toMatch(/backed up 2 existing files/);
   });
 
   it('treats a directory holding only the .bayaan workspace as empty (scaffolding into cwd)', async () => {
