@@ -21,7 +21,7 @@ jobs:
         with:
           # The publish job runs install scripts; do not leave a write-capable git token in .git/config.
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
