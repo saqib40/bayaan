@@ -1,3 +1,4 @@
+import { flattenText } from '../text.js';
 import type { CutEvent } from './cuts.js';
 import type { Hint } from './hints.js';
 import type { ComponentName, DriftWeights, WindowScore } from './metrics.js';
@@ -54,10 +55,7 @@ const sec = (value: number) => `${value.toFixed(2)}s`;
  * the span or start a new Markdown line. Reports are read by a coding agent, so metadata is data, not instructions.
  */
 function inlineCode(value: string): string {
-  return value
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .replace(/`/g, "'");
+  return flattenText(value).replace(/`/g, "'");
 }
 const span = (from: number, to: number) => `${from.toFixed(2)}–${to.toFixed(2)}s`;
 const fix = (value: number | null, digits = 2) => (value === null ? 'n/a' : value.toFixed(digits));

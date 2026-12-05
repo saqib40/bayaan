@@ -7,6 +7,7 @@ import type { ExecFn } from '../ffmpeg/run.js';
 import { probeMedia, type MediaInfo } from '../media/probe.js';
 import { roundSeconds } from '../media/time.js';
 import { escapeImagePattern, runFfmpeg, type MediaTools } from '../media/tools.js';
+import { flattenText } from '../text.js';
 import type { Output } from '../output.js';
 import type { RemotionCliLookup } from '../render/remotion.js';
 import { CUT_MATCH_TOLERANCE, cutEventSpan, matchCuts, type CutEvent } from './cuts.js';
@@ -256,7 +257,7 @@ export async function measure(
 
 /** Quotes a command-line argument for a POSIX shell when needed. Control characters become spaces. */
 export function shellQuote(value: string): string {
-  const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+  const cleaned = flattenText(value);
   return /^[\w./@%+=:,-]+$/.test(cleaned) ? cleaned : `'${cleaned.replace(/'/g, `'\\''`)}'`;
 }
 

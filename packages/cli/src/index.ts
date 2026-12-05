@@ -25,6 +25,7 @@ export {
   type SpawnFn,
 } from './ffmpeg/run.js';
 export { assertNoSymlinkWithin, assertNoSymlinksInTree, isWithin } from './safety.js';
+export { flattenText } from './text.js';
 export { createOutput, type Output } from './output.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
 export {
