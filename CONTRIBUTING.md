@@ -74,12 +74,11 @@ Two drift checks guard the docs:
 3. Add a changeset with `npm run changeset`: `major` for breaking changes, `minor` for additive ones, `patch` for
    fixes and docs. Every user-visible change needs one.
 
-The npm release is not published yet. Users should follow the [source installation](docs/installation.md).
-The release workflow is paused in GitHub Actions during the source preview. When an npm release is approved,
-the maintainer must enable it, allow Actions to open PRs in the repository settings, and configure an
-`NPM_TOKEN` secret with publishing access. It can then open a "Version Packages" pull request and publish with
-provenance after that PR merges. Version PRs should only be merged when the maintainer explicitly intends to
-publish; documentation or source-preview updates do not themselves authorize an npm release.
+The release workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml)) uses Changesets to open a
+"Version Packages" pull request on pushes to `main` and publishes to npm with provenance once that PR merges.
+It requires repository permission for Actions to open PRs and an `NPM_TOKEN` secret with publishing access.
+Version PRs should only be merged when the maintainer explicitly intends to publish; documentation or
+source-preview updates do not themselves authorize an npm release.
 
 ## Conventions
 

@@ -1,13 +1,21 @@
 # Installation
 
-Bayaan is available as a source preview on [GitHub](https://github.com/saqib40/bayaan).
-It has not been published to npm. Do not use the unqualified `npx bayaan` or `npm install -g bayaan` commands
-until an official npm release is announced.
-Automated npm releases are paused; source installation does not publish anything.
+Bayaan is published on npm (`bayaan`) and developed on [GitHub](https://github.com/saqib40/bayaan).
+
+## Install from npm
+
+Requires Node.js 20+ and npm (Node 20 and 22 are tested in CI).
+
+```bash
+npm install --global bayaan
+bayaan doctor
+```
+
+Or run without installing globally via `npx bayaan doctor`.
 
 ## Install from source
 
-Install Git and Node.js 20+ (including npm). Node 22 is a good starting point; Node 20 and 22 are tested in CI.
+Install Git and Node.js 20+ (including npm).
 Then run the following in PowerShell on Windows or a terminal on macOS/Linux:
 
 ```bash
@@ -16,11 +24,11 @@ cd bayaan
 npm ci
 npm run build
 npm pack --workspace bayaan
-npm install --global ./bayaan-0.0.0.tgz
+npm install --global ./bayaan-<version>.tgz
 bayaan doctor
 ```
 
-Use the tarball filename printed by `npm pack` if the version changes. Packing includes the templates and agent
+Replace `<version>` with the version in the tarball filename printed by `npm pack`. Packing includes the templates and agent
 skills, so the global install can run from a separate video project. Do not install the repository root as the
 CLI: the root is a private npm workspace, and the CLI package lives in `packages/cli/`.
 

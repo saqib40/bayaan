@@ -4,7 +4,7 @@ How to go from a reference video to your own Remotion video with Bayaan and a co
 installed by `bayaan init` encode the same process; this page is the human-readable version. Exact options are in
 the [CLI reference](cli-reference.md).
 
-Install the [source preview](installation.md) first; Bayaan is not published to npm yet. The commands below
+Install [Bayaan](installation.md) first (`npm install -g bayaan`). The commands below
 assume the `bayaan` executable is on PATH. The CLI measures and scaffolds; a coding agent still implements
 your scenes.
 

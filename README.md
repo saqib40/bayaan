@@ -6,9 +6,6 @@
 Turn a reference video into your own Remotion video: analyze it, recreate it 1:1 with your coding agent, measure
 the drift, repair it, then improvise.
 
-Source preview: usable from this repository, **not published to npm yet**. Use the source installation below,
-not `npx bayaan` or an unrelated registry package.
-
 ## In motion
 
 Short excerpts from projects built with the Remotion + ffmpeg workflow behind Bayaan. These earlier projects
@@ -47,21 +44,16 @@ music.
 
 ## Install
 
-Requires Git, Node.js 20+ and npm. These commands work in macOS/Linux terminals and Windows PowerShell:
+Requires Node.js 20+ and npm (plus Git if installing from source).
 
 ```bash
-git clone https://github.com/saqib40/bayaan.git
-cd bayaan
-npm ci
-npm run build
-npm pack --workspace bayaan
-npm install --global ./bayaan-0.0.0.tgz
+npm install --global bayaan
 bayaan doctor
 ```
 
-`0.0.0` is the current development package version; use the filename printed by `npm pack` if it changes.
-The installed package includes all four skills and the bundled ffmpeg/ffprobe dependencies.
-See [installation and troubleshooting](docs/installation.md) for permissions, PATH and platform notes.
+Or run without a global install via `npx bayaan doctor`. The package includes all four skills and the bundled
+ffmpeg/ffprobe dependencies. See [installation and troubleshooting](docs/installation.md) for source builds,
+permissions, PATH and platform notes.
 
 ## Quickstart
 
@@ -125,7 +117,7 @@ fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer
 
 ## Documentation
 
-- [Installation](docs/installation.md): source install, Windows/macOS/Linux notes and troubleshooting.
+- [Installation](docs/installation.md): npm & source install, Windows/macOS/Linux notes and troubleshooting.
 - [Workflow guide](docs/workflow.md): end to end, with a worked example, report reading and the repair loop.
 - [CLI reference](docs/cli-reference.md): every command, option, output and exit code.
 - [Licensing](docs/licensing.md): Bayaan, ffmpeg, Remotion and reference media.
@@ -151,10 +143,10 @@ and [THIRD_PARTY_NOTICES.md](packages/cli/THIRD_PARTY_NOTICES.md).
 
 ## Status
 
-Early source preview; the npm release is pending. The CLI surface is covered by a contract snapshot, but expect
-changes before 1.0. v1 compares render and reference on a shared 1:1 timeline only. You need a coding agent;
-Bayaan does not generate scenes or call an LLM on its own. Installation and the first Remotion render require
-network access for dependencies and the browser download; video analysis stays local.
+`0.x` preview release (`0.1.0` targets npm). The CLI surface is covered by a contract snapshot, though breaking
+changes are still possible before 1.0. v1 compares render and reference on a shared 1:1 timeline only. You need
+a coding agent; Bayaan does not generate scenes or call an LLM on its own. Installation and the first Remotion
+render require network access for dependencies and the browser download; video analysis stays local.
 
 ## Roadmap
 
