@@ -1,7 +1,18 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { cropBoxSchema, detectCropBox } from '../analysis/crop.js';
+import { audioDynamicsSchema, detectBeats } from '../analysis/beats.js';
+import { cropBoxSchema, detectCropBox, type CropBox } from '../analysis/crop.js';
+import {
+  analyzeCutAudioAlignment,
+  analyzeMotionRanges,
+  audioSyncSchema,
+  edgeSeamSchema,
+  inspectEdgeSeams,
+  motionAnalysisSchema,
+  type EdgeSeam,
+} from '../analysis/inspect-qa.js';
+import { detectScenes } from '../analysis/scenes.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
@@ -55,6 +66,15 @@ export const inspectResultSchema = z.object({
     audioStreams: z.number().int(),
   }),
   crop: cropBoxSchema.nullable(),
+  motion: motionAnalysisSchema,
+  edgeSeams: z.array(edgeSeamSchema),
+  audio: z
+    .object({
+      dynamics: audioDynamicsSchema,
+      sync: audioSyncSchema,
+    })
+    .nullable(),
+  warnings: z.array(z.string()),
   range: z.object({ from: z.number(), to: z.number() }),
   grid: z.object({
     tiles: z.number().int(),
@@ -66,6 +86,18 @@ export const inspectResultSchema = z.object({
 });
 
 export type InspectResult = z.infer<typeof inspectResultSchema>;
+
+function filterRedundantCropBorders(seams: readonly EdgeSeam[], crop: CropBox | null, width: number, height: number): EdgeSeam[] {
+  if (!crop) return [...seams];
+  return seams.filter((seam) => {
+    if (seam.kind !== 'dark-border') return true;
+    if (seam.edge === 'left' && crop.x >= 16) return false;
+    if (seam.edge === 'right' && width - (crop.x + crop.width) >= 16) return false;
+    if (seam.edge === 'top' && crop.y >= 16) return false;
+    if (seam.edge === 'bottom' && height - (crop.y + crop.height) >= 16) return false;
+    return true;
+  });
+}
 
 function defaultSheetPath(videoPath: string, cwd: string): string {
   const stem = slugify(path.basename(videoPath, path.extname(videoPath))) || 'video';
@@ -127,15 +159,54 @@ export async function inspectVideo(
   }
 
   await mkdir(path.dirname(outFile), { recursive: true });
-  const [crop, layout] = await Promise.all([
-    detectCropBox(tools, videoPath, { width: info.width, height: info.height, duration: info.duration }),
+  const ext = path.extname(outFile);
+  const stemPath = ext ? outFile.slice(0, -ext.length) : outFile;
+  const edgeTemp = `${stemPath}.edge-probe.gray`;
+
+  const cropPromise = detectCropBox(tools, videoPath, { width: info.width, height: info.height, duration: info.duration });
+  const audioStream = info.audioStreams[0]?.index ?? null;
+  const [crop, layout, motion, rawEdgeSeams, scenes, beats] = await Promise.all([
+    cropPromise,
     buildContactSheet(tools, videoPath, outFile, {
       duration: span,
       from: parsedFrom,
       tiles: requestedTiles,
       columns: parsedColumns,
     }),
+    analyzeMotionRanges(tools, videoPath, { from: parsedFrom, to, sourceFps: info.fps }),
+    inspectEdgeSeams(tools, videoPath, edgeTemp, { from: parsedFrom, to, width: info.width, height: info.height }),
+    audioStream !== null
+      ? cropPromise.then((detectedCrop) =>
+          detectScenes(tools, videoPath, { threshold: 0.3, duration: info.duration, crop: detectedCrop }),
+        )
+      : Promise.resolve(null),
+    audioStream !== null ? detectBeats(tools, videoPath, audioStream) : Promise.resolve(null),
   ]);
+
+  const edgeSeams = filterRedundantCropBorders(rawEdgeSeams, crop, info.width, info.height);
+  const audio =
+    scenes && beats && beats.dynamics
+      ? {
+          dynamics: beats.dynamics,
+          sync: analyzeCutAudioAlignment(
+            scenes.cuts.filter((c) => c.time >= parsedFrom && c.time <= to),
+            beats.beats.filter((b) => b.time >= parsedFrom && b.time <= to),
+          ),
+        }
+      : null;
+
+  const warnings: string[] = [];
+  if (motion.activeRange === null) {
+    warnings.push(`No frame motion detected (mean delta ${motion.meanMotion} < 0.4) — clip appears frozen/static.`);
+  } else {
+    for (const dead of motion.deadRanges) {
+      warnings.push(`Frozen/static segment ${dead.from}–${dead.to}s (${dead.duration}s).`);
+    }
+  }
+  for (const seam of edgeSeams) {
+    const label = seam.kind === 'dark-border' ? 'baked dark border' : 'edge seam';
+    warnings.push(`${seam.edge} ${label} (~${seam.widthPx}px; edge luma ${seam.edgeMean} vs interior ${seam.interiorMean}).`);
+  }
 
   const tiles = Array.from({ length: layout.tiles }, (_, index) => {
     const { row, col } = gridPosition(index, layout.columns);
@@ -147,8 +218,7 @@ export async function inspectVideo(
     };
   });
 
-  const ext = path.extname(outFile);
-  const metaFile = ext ? `${outFile.slice(0, -ext.length)}.meta.json` : `${outFile}.meta.json`;
+  const metaFile = `${stemPath}.meta.json`;
   if (!isWithin(deps.cwd, metaFile)) {
     throw new BayaanError(`--out metadata path must be inside the project directory (${deps.cwd}).`);
   }
@@ -167,6 +237,10 @@ export async function inspectVideo(
       audioStreams: info.audioStreams.length,
     },
     crop,
+    motion,
+    edgeSeams,
+    audio,
+    warnings,
     range: { from: roundSeconds(parsedFrom), to: roundSeconds(to) },
     grid: { tiles: layout.tiles, cols: layout.columns, rows: layout.rows, fps: layout.fps },
     tiles,
@@ -194,6 +268,20 @@ export async function runInspect(
   );
   if (result.crop) {
     output.info(`  crop   ${result.crop.width}x${result.crop.height}+${result.crop.x}+${result.crop.y}`);
+  }
+  output.info(
+    `  motion mean ${result.motion.meanMotion}` +
+      (result.motion.activeRange
+        ? ` · active ${result.motion.activeRange.from}–${result.motion.activeRange.to}s`
+        : ' · active: none (frozen)'),
+  );
+  if (result.audio?.sync && result.audio.sync.cutsCount > 0 && result.audio.sync.beatsCount > 0) {
+    output.info(
+      `  audio  ${result.audio.sync.alignedCuts}/${result.audio.sync.cutsCount} cuts on beat (<= ${result.audio.sync.toleranceSeconds}s)`,
+    );
+  }
+  for (const warning of result.warnings) {
+    output.info(`  warn   ${warning}`);
   }
   output.info(`  grid   ${result.grid.cols}x${result.grid.rows} (${result.grid.tiles} tiles @ ${result.grid.fps} fps)`);
   output.info(`  meta   ${result.metaFile}`);

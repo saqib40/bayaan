@@ -93,6 +93,22 @@ export {
   type InspectDeps,
 } from './commands/inspect.js';
 export { cropBoxSchema, detectCropBox, parseCropDetect, type CropBox } from './analysis/crop.js';
+export { analyzeAudioDynamics, type AudioDynamics, type AudioSilence, type AudioSwell } from './analysis/beats.js';
+export {
+  analyzeCutAudioAlignment,
+  analyzeMotionRanges,
+  detectEdgeSeams,
+  inspectEdgeSeams,
+  summarizeMotionSamples,
+  motionAnalysisSchema,
+  edgeSeamSchema,
+  audioSyncSchema,
+  type AudioSyncSummary,
+  type EdgeSeam,
+  type MotionAnalysis,
+  type MotionSample,
+  type TimeSpan,
+} from './analysis/inspect-qa.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
   startProject,

@@ -16,7 +16,7 @@ pacing and motion. Describe, measure, cite timestamps. Never guess motion you ha
 | `frames/<fps>/tSSSSSS.mmm.jpg` | Frames named by timestamp in seconds (`t000012.250.jpg` = 12.25 s). Open the frames of each scene. |
 | `meta.json` | Duration, fps, resolution, audio streams, optional active `crop` box (when letterboxed/pillarboxed), `source` (the reference video filename for `bayaan zoom`). |
 | `scenes.json` | `cuts[]` (`time`, `score` 0-1) and `scenes[]` (`index`, `start`, `end`, `duration`, `cutScore`). |
-| `beats.json` | `bpm` estimate and `beats[]` (`time`, `strength`) from an audio energy envelope. Approximate onsets, not a musical grid. |
+| `beats.json` | `bpm` estimate, `beats[]` (`time`, `strength`), and `dynamics` (`peak`, `swells[]`, `silences[]` drops) from an audio energy envelope. Approximate onsets, not a musical grid. |
 | `palette.json` | `overall` and per-scene `colors[]` (`hex`, `weight`), sampled at `sampleFps`. |
 
 Read them critically:

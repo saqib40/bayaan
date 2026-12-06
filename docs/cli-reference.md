@@ -135,7 +135,7 @@ Writes `.bayaan/reference/<name>/`:
 | `meta.json` | ffprobe metadata: duration, fps, resolution, audio streams, optional active `crop` box (when letterboxed/pillarboxed), and `source` (the video filename; `.source` holds the local path) |
 | `frames/<fps>/tSSSSSS.mmm.jpg` | Frames named by timestamp (`t000012.250.jpg` = 12.25 s). Re-running replaces all frames. |
 | `scenes.json` | `cuts[]` (`time`, `score`) and `scenes[]` (`index`, `start`, `end`, `duration`, `cutScore`) |
-| `beats.json` | `bpm` estimate and `beats[]` (`time`, `strength`) from an audio energy envelope |
+| `beats.json` | `bpm` estimate, `beats[]` (`time`, `strength`), and `dynamics` (`peak`, energy `swells[]`, `silences[]`) from an audio energy envelope |
 | `palette.json` | Overall and per-scene dominant colors |
 | `contact-sheet.jpg` | One-image overview of the whole reference |
 
@@ -201,7 +201,7 @@ bayaan inspect <video> [--fps <fps>] [--tiles <n>] [--columns <n>] [--from <seco
 | `--to <seconds>` | video duration | Range end |
 | `--out <file>` | `.bayaan/inspect/<name>.jpg` | Output JPG path inside the project (writes `<name>.meta.json` alongside it) |
 
-- `--json`: `{ ok, video, sheet, metaFile, meta, crop, range, grid, tiles }`.
+- `--json`: `{ ok, video, sheet, metaFile, meta, crop, motion, edgeSeams, audio, warnings, range, grid, tiles }`.
 - Exit: `0`; `1` for a URL, invalid range/options, or unreadable video; `2` without ffmpeg/ffprobe.
 
 ```bash

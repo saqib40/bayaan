@@ -1176,6 +1176,283 @@
               }
             ]
           },
+          "motion": {
+            "type": "object",
+            "properties": {
+              "sampleFps": {
+                "type": "number"
+              },
+              "meanMotion": {
+                "type": "number"
+              },
+              "activeRange": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "number"
+                      },
+                      "to": {
+                        "type": "number"
+                      },
+                      "duration": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "duration"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deadRanges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "number"
+                    },
+                    "to": {
+                      "type": "number"
+                    },
+                    "duration": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "duration"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "sampleFps",
+              "meanMotion",
+              "activeRange",
+              "deadRanges"
+            ],
+            "additionalProperties": false
+          },
+          "edgeSeams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "edge": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right",
+                    "top",
+                    "bottom"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dark-border",
+                    "seam"
+                  ]
+                },
+                "widthPx": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "edgeMean": {
+                  "type": "number"
+                },
+                "interiorMean": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "edge",
+                "kind",
+                "widthPx",
+                "edgeMean",
+                "interiorMean"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "dynamics": {
+                    "type": "object",
+                    "properties": {
+                      "peak": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "number"
+                              },
+                              "level": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "level"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "swells": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "number"
+                            },
+                            "to": {
+                              "type": "number"
+                            },
+                            "startLevel": {
+                              "type": "number"
+                            },
+                            "endLevel": {
+                              "type": "number"
+                            },
+                            "gainDb": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to",
+                            "startLevel",
+                            "endLevel",
+                            "gainDb"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "silences": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "number"
+                            },
+                            "to": {
+                              "type": "number"
+                            },
+                            "duration": {
+                              "type": "number"
+                            },
+                            "dropAfterAudio": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to",
+                            "duration",
+                            "dropAfterAudio"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "peak",
+                      "swells",
+                      "silences"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "sync": {
+                    "type": "object",
+                    "properties": {
+                      "cutsCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "beatsCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "alignedCuts": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "toleranceSeconds": {
+                        "type": "number"
+                      },
+                      "maxOffsetSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "meanAbsOffsetSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "offBeatCuts": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "required": [
+                      "cutsCount",
+                      "beatsCount",
+                      "alignedCuts",
+                      "toleranceSeconds",
+                      "maxOffsetSeconds",
+                      "meanAbsOffsetSeconds",
+                      "offBeatCuts"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "dynamics",
+                  "sync"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "range": {
             "type": "object",
             "properties": {
@@ -1263,6 +1540,10 @@
           "metaFile",
           "meta",
           "crop",
+          "motion",
+          "edgeSeams",
+          "audio",
+          "warnings",
           "range",
           "grid",
           "tiles"

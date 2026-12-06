@@ -87,7 +87,8 @@ and `.env` files out of the checkpoint even when `.gitignore` is incomplete.
 ## Improvising (phase 9)
 
 - Branch from the checkpoint. Apply the brief: brand copy, assets, music, extra scenes, cutdowns.
-- Use `bayaan inspect <video> --fps 1` to generate a visual contact sheet of candidate footage or rendered Phase 9 videos without hand-rolling `ffmpeg` commands.
+- Use `bayaan inspect <video> --fps 1` to generate a visual contact sheet of candidate footage or rendered Phase 9 videos and inspect `motion.deadRanges`, `motion.activeRange`, `edgeSeams` (baked borders/seams), and cut-to-audio sync without hand-rolling `ffmpeg` commands.
+- Check source clip duration >= `sceneDuration / playbackRate` before trimming `<OffthreadVideo>` so shots do not freeze past EOF.
 - While the timeline stays 1:1 you can keep running `bayaan check` to catch accidental timing drift. Once
   you change timing on purpose, `check` no longer applies to those ranges (v1 diffs are 1:1 only).
 - Before publishing, re-read the copyright stance above and the brief's accuracy guardrails.

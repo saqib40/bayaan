@@ -3,9 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  analyzeAudioDynamics,
+  analyzeCutAudioAlignment,
   analyzeVideo,
   buildLyricsTimeline,
   createOutput,
+  detectEdgeSeams,
   exec,
   inspectVideo,
   metaFileSchema,
@@ -13,6 +16,7 @@ import {
   parseSubtitles,
   resolveFfmpeg,
   scaffoldProject,
+  summarizeMotionSamples,
   zoom,
   zoomMetaSchema,
 } from '../src/index.js';
@@ -123,7 +127,100 @@ describe('bayaan inspect', () => {
 
     const lb = await inspectVideo(letterboxClip, { tiles: '4' }, { cwd: project });
     expect(lb.crop).not.toBeNull();
+    expect(lb.motion.meanMotion).toBeLessThan(2);
+    expect(lb.warnings.some((w) => /Frozen\/static/i.test(w))).toBe(true);
   }, 30_000);
+
+  it('flags completely frozen clips and baked thin pillarbox borders in inspect', async () => {
+    const project = path.join(workDir, 'inspect-qa-proj');
+    mkdirSync(project, { recursive: true });
+    const frozenClip = path.join(workDir, 'frozen-seam.mp4');
+    const ffmpeg = await resolveFfmpeg();
+    // Static gray frame with 6px black left & right pillarbox bars (below cropdetect 15% macro threshold, caught by edgeSeams)
+    const r = await exec(ffmpeg.path, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=0x808080:s=188x120:r=25:d=1.5',
+      '-vf', 'pad=200:120:6:0:black,format=yuv420p',
+      '-c:v', 'mpeg4', '-q:v', '2',
+      frozenClip,
+    ]);
+    if (r.exitCode !== 0) throw new Error(`frozen setup failed: ${r.stderr}`);
+
+    const res = await inspectVideo(frozenClip, { tiles: '4' }, { cwd: project });
+    expect(res.motion.activeRange).toBeNull();
+    expect(res.motion.deadRanges.length).toBeGreaterThanOrEqual(1);
+    expect(res.edgeSeams.some((s) => s.edge === 'left' && s.kind === 'dark-border')).toBe(true);
+    expect(res.edgeSeams.some((s) => s.edge === 'right' && s.kind === 'dark-border')).toBe(true);
+    expect(res.warnings.length).toBeGreaterThanOrEqual(2);
+  }, 30_000);
+});
+
+describe('inspect QA and audio dynamics helpers', () => {
+  it('detects audio peak, swells, and post-audio silence drops from RMS envelopes', () => {
+    const envelope = [
+      { time: 0.125, level: 0.05 },
+      { time: 0.375, level: 0.1 },
+      { time: 0.625, level: 0.25 },
+      { time: 0.875, level: 0.55 },
+      { time: 1.125, level: 0.9 },
+      { time: 1.375, level: 0.005 },
+      { time: 1.625, level: 0.004 },
+    ];
+    const dyn = analyzeAudioDynamics(envelope, 0.25);
+    expect(dyn.peak).toEqual({ time: 1.125, level: 0.9 });
+    expect(dyn.swells).toHaveLength(1);
+    expect(dyn.swells[0]).toMatchObject({ from: 0, to: 1.25 });
+    expect(dyn.swells[0]!.gainDb).toBeGreaterThan(20);
+    expect(dyn.silences).toHaveLength(1);
+    expect(dyn.silences[0]).toMatchObject({ from: 1.25, to: 1.75, duration: 0.5, dropAfterAudio: true });
+  });
+
+  it('detects outer dark borders and hairline seams in grayscale frames without false positives', () => {
+    const w = 100;
+    const h = 80;
+    const clean = new Uint8Array(w * h).fill(140);
+    expect(detectEdgeSeams(clean, w, h)).toEqual([]);
+
+    const darkLeft = Uint8Array.from(clean);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < 5; x += 1) darkLeft[y * w + x] = 2;
+    }
+    expect(detectEdgeSeams(darkLeft, w, h)).toContainEqual(
+      expect.objectContaining({ edge: 'left', kind: 'dark-border', widthPx: 5 }),
+    );
+
+    const brightTopSeam = Uint8Array.from(clean);
+    for (let x = 0; x < w; x += 1) {
+      brightTopSeam[x] = 220;
+      brightTopSeam[w + x] = 220;
+    }
+    expect(detectEdgeSeams(brightTopSeam, w, h)).toContainEqual(
+      expect.objectContaining({ edge: 'top', kind: 'seam', widthPx: 2 }),
+    );
+  });
+
+  it('computes activeRange, deadRanges, and cut-to-audio alignment', () => {
+    const motion = summarizeMotionSamples(
+      [
+        { time: 0.1, energy: 0.1 },
+        { time: 0.3, energy: 0.1 },
+        { time: 0.5, energy: 0.1 },
+        { time: 0.7, energy: 8.5 },
+        { time: 0.9, energy: 6.0 },
+      ],
+      0,
+      1,
+      5,
+    );
+    expect(motion.deadRanges).toEqual([{ from: 0, to: 0.6, duration: 0.6 }]);
+    expect(motion.activeRange).toEqual({ from: 0.6, to: 1, duration: 0.4 });
+
+    const sync = analyzeCutAudioAlignment(
+      [{ time: 1.02, score: 0.8 }, { time: 2.5, score: 0.7 }],
+      [{ time: 1.0, strength: 1 }, { time: 2.0, strength: 0.8 }],
+    );
+    expect(sync).toMatchObject({ cutsCount: 2, alignedCuts: 1, offBeatCuts: [2.5], maxOffsetSeconds: 0.5 });
+  });
 });
 
 describe('subtitles and new --srt', () => {
