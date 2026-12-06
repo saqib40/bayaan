@@ -23,7 +23,7 @@
     "release": "npm run build && changeset publish"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.31.1",
+    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
