@@ -14,7 +14,7 @@ pacing and motion. Describe, measure, cite timestamps. Never guess motion you ha
 |---|---|
 | `contact-sheet.jpg` | One-image overview. Start here: count scenes, spot recurring layouts and type treatments. |
 | `frames/<fps>/tSSSSSS.mmm.jpg` | Frames named by timestamp in seconds (`t000012.250.jpg` = 12.25 s). Open the frames of each scene. |
-| `meta.json` | Duration, fps, resolution, audio streams, `source` (the reference video path for `bayaan zoom`). |
+| `meta.json` | Duration, fps, resolution, audio streams, optional active `crop` box (when letterboxed/pillarboxed), `source` (the reference video filename for `bayaan zoom`). |
 | `scenes.json` | `cuts[]` (`time`, `score` 0-1) and `scenes[]` (`index`, `start`, `end`, `duration`, `cutScore`). |
 | `beats.json` | `bpm` estimate and `beats[]` (`time`, `strength`) from an audio energy envelope. Approximate onsets, not a musical grid. |
 | `palette.json` | `overall` and per-scene `colors[]` (`hex`, `weight`), sampled at `sampleFps`. |
@@ -39,7 +39,7 @@ Keep ranges short (0.5 to 3 s). Output goes to `.bayaan/zoom/<from>-<to>@<fps>/`
 
 - `frames/` timestamp-named frames; `motion-sheet.jpg` contact sheet of the range;
 - `diff-strip.jpg` frame differences (bright = movement; a single bright column = cut);
-- `meta.json` per-frame `energy` (mean frame difference) plus the peak.
+- `meta.json` per-frame `energy` (mean frame difference), peak, and `grid` (`cols`, `rows`, 1-based `row`/`col` per frame).
 
 Read easing from the energy curve: a spike that decays = ease-out (fast in, settle); a rise then fall =
 ease-in-out; a flat plateau = linear; near-zero = hold. Count frames from start to settle for durations.

@@ -15,7 +15,7 @@ export interface InitOptions {
   agents?: string;
   /** Project directory (default: cwd). */
   dir?: string;
-  /** Never prompt: install for detected agents, else all four. */
+  /** Never prompt: install for detected agents, else all default agents. */
   yes?: boolean;
 }
 
@@ -54,7 +54,7 @@ export const NEXT_STEPS: readonly string[] = [
   'npx skills add remotion-dev/skills    # add the official remotion-best-practices skill',
 ];
 
-/** Parses a prompt answer: numbers or agent names separated by commas/spaces; empty = all four defaults. */
+/** Parses a prompt answer: numbers or agent names separated by commas/spaces; empty = all default agents. */
 export function parseAgentAnswer(answer: string, choices: readonly AgentId[]): AgentId[] {
   const tokens = answer.split(/[\s,]+/).filter(Boolean);
   if (tokens.length === 0) return [...DEFAULT_AGENTS];

@@ -24,6 +24,7 @@ export interface StartOptions {
   name?: string;
   fps?: string;
   sceneThreshold?: string;
+  srt?: string;
   agents?: string;
   yes?: boolean;
   force?: boolean;
@@ -121,9 +122,10 @@ export async function startProject(
     resolve: deps.resolve,
   });
 
+  const resolvedSrt = options.srt ? path.resolve(deps.cwd, options.srt) : undefined;
   const projectRes = await scaffoldProject(
     '.',
-    { fromRef: refName, force: true },
+    { fromRef: refName, force: true, ...(resolvedSrt ? { srt: resolvedSrt } : {}) },
     { cwd: projectDir, exec: deps.exec, resolve: deps.resolve },
   );
 

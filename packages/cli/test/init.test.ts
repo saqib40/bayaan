@@ -44,6 +44,7 @@ describe('bayaan init: agent skill locations', () => {
     ['copilot', '.github/skills/bayaan-analyze/SKILL.md'],
     ['cursor', '.cursor/skills/bayaan-analyze/SKILL.md'],
     ['opencode', '.opencode/skills/bayaan-analyze/SKILL.md'],
+    ['agents', '.agents/skills/bayaan-analyze/SKILL.md'],
     ['cursor-rules', '.cursor/rules/bayaan-analyze.mdc'],
   ])('installs %s skills at %s, with their references', async (agent, skillFile) => {
     const result = await init({ agents: agent });
@@ -63,9 +64,9 @@ describe('bayaan init: agent skill locations', () => {
     expect(read('.opencode/skills/bayaan-workflow/SKILL.md')).toBe(source);
   });
 
-  it('rejects unknown agents and expands "all" to the four agents', () => {
+  it('rejects unknown agents and expands "all" to the default agents', () => {
     expect(() => parseAgentList('claude,vim')).toThrow(/unknown agent "vim"/);
-    expect(parseAgentList('all')).toEqual(['claude', 'copilot', 'cursor', 'opencode']);
+    expect(parseAgentList('all')).toEqual(['claude', 'copilot', 'cursor', 'opencode', 'agents']);
     expect(parseAgentList('cursor-rules, claude')).toEqual(['claude', 'cursor-rules']);
   });
 });
@@ -80,6 +81,8 @@ describe('bayaan init: agent selection', () => {
     ['.cursor/rules/x.mdc', 'cursor'],
     ['opencode.json', 'opencode'],
     ['.opencode/agent/a.md', 'opencode'],
+    ['.agents/skills/x/SKILL.md', 'agents'],
+    ['.agent/rules/x.md', 'agents'],
   ])('detects %s as %s', (marker, agent) => {
     touch(marker);
     expect(detectAgents(project)).toEqual([agent]);
@@ -108,20 +111,20 @@ describe('bayaan init: agent selection', () => {
     expect(result.agents.map((agent) => agent.id)).toEqual(['copilot']);
   });
 
-  it('defaults to all four agents without prompting when --yes is given or the terminal is not interactive', async () => {
+  it('defaults to all default agents without prompting when --yes is given or the terminal is not interactive', async () => {
     const prompt = vi.fn();
 
     for (const [options, interactive, dir] of [[{ yes: true }, true, 'a'], [{}, false, 'b']] as const) {
       mkdirSync(path.join(project, dir));
       const result = await init({ ...options, dir: path.join(project, dir) }, { interactive, prompt });
       expect(result.selection).toBe('default');
-      expect(result.agents.map((agent) => agent.id)).toEqual(['claude', 'copilot', 'cursor', 'opencode']);
+      expect(result.agents.map((agent) => agent.id)).toEqual(['claude', 'copilot', 'cursor', 'opencode', 'agents']);
     }
     expect(prompt).not.toHaveBeenCalled();
   });
 
   it('parses prompt answers given as numbers or names, empty meaning all', () => {
-    const choices = ['claude', 'copilot', 'cursor', 'opencode'] as const;
+    const choices = ['claude', 'copilot', 'cursor', 'opencode', 'agents'] as const;
     expect(parseAgentAnswer('3, 1', choices)).toEqual(['claude', 'cursor']);
     expect(parseAgentAnswer('opencode copilot', choices)).toEqual(['copilot', 'opencode']);
     expect(parseAgentAnswer('  ', choices)).toEqual([...choices]);

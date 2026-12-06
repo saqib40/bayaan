@@ -9,6 +9,7 @@ import { assertNoSymlinkWithin } from '../safety.js';
 import { ensureGitignore } from '../init/gitignore.js';
 import { extractReferenceAudio } from '../scaffold/audio.js';
 import { copyReference, loadReference, resolveReference } from '../scaffold/reference.js';
+import { buildLyricsTimeline, parseSubtitles, renderLyricsModule } from '../scaffold/subtitles.js';
 import { compositionIdFor, referenceFrames, renderProject } from '../scaffold/templates.js';
 import { buildTimeline } from '../scaffold/timeline.js';
 import { displayPath, slugify, WORKSPACE_DIR } from '../workspace.js';
@@ -24,6 +25,7 @@ export const IGNORED_ENTRIES: readonly string[] = [WORKSPACE_DIR, '.git'];
 export interface NewOptions {
   fromRef: string;
   force?: boolean;
+  srt?: string;
 }
 
 export const newResultSchema = z.object({
@@ -41,8 +43,14 @@ export const newResultSchema = z.object({
     height: z.number().int(),
     durationInFrames: z.number().int(),
   }),
-  counts: z.object({ scenes: z.number().int(), beats: z.number().int() }),
+  counts: z.object({
+    scenes: z.number().int(),
+    beats: z.number().int(),
+    cues: z.number().int().optional(),
+    pauses: z.number().int().optional(),
+  }),
   audio: z.string().nullable(),
+  lyrics: z.string().nullable().optional(),
   files: z.array(z.string()),
   warnings: z.array(z.string()),
   nextSteps: z.array(z.string()),
@@ -112,6 +120,20 @@ export async function scaffoldProject(
     fps: data.meta.fps,
     duration: data.meta.duration,
   });
+
+  let lyricsFile: string | null = null;
+  let cueCount: number | undefined;
+  let pauseCount: number | undefined;
+  let parsedCues: ReturnType<typeof parseSubtitles> | null = null;
+  if (options.srt !== undefined) {
+    const srtPath = path.resolve(deps.cwd, options.srt);
+    const srtInfo = await stat(srtPath).catch(() => undefined);
+    if (!srtInfo?.isFile()) {
+      throw new BayaanError(`Subtitle file not found: ${options.srt}`);
+    }
+    parsedCues = parseSubtitles(await readFile(srtPath, 'utf8'));
+  }
+
   const framesDir = data.framesDir
     ? path.posix.join(WORKSPACE_DIR, 'reference', ref.name, 'frames', path.basename(data.framesDir))
     : null;
@@ -129,6 +151,13 @@ export async function scaffoldProject(
     frames: referenceFrames(data.frameNames),
     audio,
   });
+  if (parsedCues) {
+    const { cues, vocalPauses } = buildLyricsTimeline(parsedCues, timeline.fps, timeline.durationInFrames);
+    cueCount = cues.length;
+    pauseCount = vocalPauses.length;
+    lyricsFile = 'src/lyrics.ts';
+    files.set(lyricsFile, renderLyricsModule(cues, vocalPauses, path.basename(options.srt!)));
+  }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = path.join(projectDir, WORKSPACE_DIR, 'backups', stamp);
@@ -179,8 +208,13 @@ export async function scaffoldProject(
       height: data.meta.height,
       durationInFrames: timeline.durationInFrames,
     },
-    counts: { scenes: timeline.scenes.length, beats: timeline.beats.length },
+    counts: {
+      scenes: timeline.scenes.length,
+      beats: timeline.beats.length,
+      ...(cueCount !== undefined ? { cues: cueCount, pauses: pauseCount } : {}),
+    },
     audio: audio ? `public/${audio}` : null,
+    ...(lyricsFile !== null ? { lyrics: lyricsFile } : {}),
     files: generated,
     warnings,
     nextSteps,
@@ -210,6 +244,11 @@ export async function runNew(
       `${composition.durationInFrames} frames`,
   );
   output.info(`  timeline    ${counts.scenes} scene${counts.scenes === 1 ? '' : 's'} · ${counts.beats} beats → src/timeline.ts`);
+  if (result.lyrics) {
+    output.info(
+      `  lyrics      ${counts.cues ?? 0} cue${counts.cues === 1 ? '' : 's'} · ${counts.pauses ?? 0} pause${counts.pauses === 1 ? '' : 's'} → ${result.lyrics}`,
+    );
+  }
   output.info(`  audio       ${result.audio ?? 'none'}`);
   for (const warning of result.warnings) output.error(`warning: ${warning}`);
   output.info('');

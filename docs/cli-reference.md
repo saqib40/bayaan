@@ -90,15 +90,16 @@ bayaan init [--agents <list>] [--dir <project>] [--yes]
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--agents <list>` | detected, else prompt, else all | Comma-separated: `claude`, `copilot`, `cursor`, `opencode`, `cursor-rules`, `all` |
+| `--agents <list>` | detected, else prompt, else all | Comma-separated: `claude`, `copilot`, `cursor`, `opencode`, `agents`, `cursor-rules`, `all` |
 | `--dir <project>` | current directory | Project directory |
 | `--yes` | | Never prompt: use the detected agents, else all |
 
 Agent selection: `--agents`, else agents detected from project markers, else an interactive prompt (TTY only,
-never with `--yes` or `--json`), else all four skill agents. `cursor-rules` is opt-in only.
+never with `--yes` or `--json`), else all default skill agents. `cursor-rules` is opt-in only.
 
-- Writes the `bayaan-*` skills to `.claude/skills/`, `.github/skills/`, `.cursor/skills/`, `.opencode/skills/`, or
-  `.cursor/rules/<name>.mdc` (with references under `.cursor/rules/<name>/references/`) for `cursor-rules`.
+- Writes the `bayaan-*` skills to `.claude/skills/`, `.github/skills/`, `.cursor/skills/`, `.opencode/skills/`,
+  `.agents/skills/` (`agents` — Antigravity, Codex, universal), or `.cursor/rules/<name>.mdc` (with references
+  under `.cursor/rules/<name>/references/`) for `cursor-rules`.
 - Appends the scaffold's ignore entries to `.gitignore` once (frames, zoom, diffs, renders, contact sheets,
   `public/audio/reference.*`) plus a reminder to ignore your reference videos.
 - Re-running updates `bayaan-*` skills in place; it never touches other files and never deletes anything. Each
@@ -131,14 +132,14 @@ Writes `.bayaan/reference/<name>/`:
 
 | File | Contents |
 |---|---|
-| `meta.json` | ffprobe metadata: duration, fps, resolution, audio streams, and `source` (the video path, used by `zoom`, `diff`, `check`) |
+| `meta.json` | ffprobe metadata: duration, fps, resolution, audio streams, optional active `crop` box (when letterboxed/pillarboxed), and `source` (the video filename; `.source` holds the local path) |
 | `frames/<fps>/tSSSSSS.mmm.jpg` | Frames named by timestamp (`t000012.250.jpg` = 12.25 s). Re-running replaces all frames. |
 | `scenes.json` | `cuts[]` (`time`, `score`) and `scenes[]` (`index`, `start`, `end`, `duration`, `cutScore`) |
 | `beats.json` | `bpm` estimate and `beats[]` (`time`, `strength`) from an audio energy envelope |
 | `palette.json` | Overall and per-scene dominant colors |
 | `contact-sheet.jpg` | One-image overview of the whole reference |
 
-- `--json`: `{ ok, name, video, directory, meta, files, counts, analysisFps, sceneThreshold, bpm }`.
+- `--json`: `{ ok, name, video, directory, meta, crop, files, counts, analysisFps, sceneThreshold, bpm }`.
 - Exit: `0`; `1` for a bad option or unreadable video; `2` without ffmpeg/ffprobe.
 
 ```bash
@@ -170,11 +171,11 @@ Writes to the output directory:
 | `frames/SSSSS.mmm.jpg` | Timestamp-named frames (`00012.033.jpg` = 12.033 s) |
 | `motion-sheet.jpg` | Contact sheet of the range, labelled with timestamps when ffmpeg has `drawtext` |
 | `diff-strip.jpg` | Frame-difference strip: bright = motion between consecutive frames |
-| `meta.json` | Range, fps, frame list and per-frame motion `energy` |
+| `meta.json` | Range, fps, tile `grid` (`cols`, `rows`, `thumbWidth`), frame list (with 1-based `row`, `col`), and per-frame motion `energy` |
 
 - A range past the end of the video is an error; a range that extracts many frames prints a warning on stderr.
   Keep ranges short (0.5 to 3 s).
-- `--json`: `{ ok, video, outDir, range, fps, frameCount, expectedFrameCount, labels, files, peak, warnings }`.
+- `--json`: `{ ok, video, outDir, range, fps, frameCount, expectedFrameCount, labels, grid, files, peak, warnings }`.
 - Exit: `0`; `1` for an invalid range; `2` without ffmpeg/ffprobe.
 
 ```bash
@@ -182,18 +183,45 @@ bayaan zoom ref.mp4 --from 6.5 --to 7.5
 bayaan zoom ref.mp4 --from 23 --to 23.8 --fps 60
 ```
 
+## `bayaan inspect`
+
+Render a visual contact sheet + timestamp grid for any local clip or render (e.g. candidate footage or Phase 9 renders).
+
+```text
+bayaan inspect <video> [--fps <fps>] [--tiles <n>] [--columns <n>] [--from <seconds>] [--to <seconds>] [--out <file>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<video>` | | Path to the local video file (URLs are rejected) |
+| `--fps <fps>` | | Target sampling rate (overrides default `--tiles` when `--tiles` is omitted) |
+| `--tiles <n>` | `36` | Number of tiles evenly spaced across the range (max `100`) |
+| `--columns <n>` | `6` | Columns in the contact sheet grid |
+| `--from <seconds>` | `0` | Range start |
+| `--to <seconds>` | video duration | Range end |
+| `--out <file>` | `.bayaan/inspect/<name>.jpg` | Output JPG path inside the project (writes `<name>.meta.json` alongside it) |
+
+- `--json`: `{ ok, video, sheet, metaFile, meta, crop, range, grid, tiles }`.
+- Exit: `0`; `1` for a URL, invalid range/options, or unreadable video; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan inspect out/final.mp4 --fps 1
+bayaan inspect b-roll.mp4 --tiles 24 --columns 6
+```
+
 ## `bayaan new`
 
 Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference.
 
 ```text
-bayaan new [dir] --from-ref <name> [--force]
+bayaan new [dir] --from-ref <name> [--srt <file>] [--force]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `[dir]` | current directory | Project directory |
 | `--from-ref <name>` | | Reference analyzed with `bayaan analyze` (`.bayaan/reference/<name>`) |
+| `--srt <file>` | | Optional `.srt` / `.vtt` subtitle file to generate `src/lyrics.ts` with frame-synced `lyrics` and `vocalPauses` |
 | `--force` | | Scaffold into a non-empty directory; existing generated files are backed up under `.bayaan/backups/<timestamp>/` and an existing `.gitignore` is merged, not replaced |
 
 The reference is read from `<dir>/.bayaan/reference/<name>/` if present; otherwise it is copied there from
@@ -225,7 +253,7 @@ cd video && npm install
 Analyze a local reference video, scaffold a Remotion project and install agent skills in one step.
 
 ```text
-bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <score>] [--agents <list>] [--yes] [--force] [--install]
+bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <score>] [--srt <file>] [--agents <list>] [--yes] [--force] [--install]
 ```
 
 | Option | Default | Meaning |
@@ -235,6 +263,7 @@ bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <sco
 | `--name <name>` | slug of the file name | Reference name |
 | `--fps <fps>` | `4` | Frames per second to extract |
 | `--scene-threshold <score>` | `0.3` | Scene-change score (0-1) above which a cut is detected |
+| `--srt <file>` | | Optional `.srt` / `.vtt` subtitle file to generate `src/lyrics.ts` |
 | `--agents <list>` | detected, else prompt, else all | Agents to configure via `init` |
 | `--yes` | | Never prompt during `init` |
 | `--force` | | Scaffold into a non-empty directory (backing up differing generated files) |

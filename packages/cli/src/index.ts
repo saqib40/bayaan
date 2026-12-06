@@ -83,6 +83,18 @@ export {
   type NewResult,
 } from './commands/new.js';
 export {
+  inspectVideo,
+  runInspect,
+  inspectResultSchema,
+  DEFAULT_INSPECT_TILES,
+  DEFAULT_INSPECT_COLUMNS,
+  type InspectOptions,
+  type InspectResult,
+  type InspectDeps,
+} from './commands/inspect.js';
+export { cropBoxSchema, detectCropBox, parseCropDetect, type CropBox } from './analysis/crop.js';
+export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
+export {
   startProject,
   runStart,
   buildAgentPrompt,

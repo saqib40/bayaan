@@ -63,6 +63,7 @@
     "                                 strip",
     "  analyze [options] <video>      Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats,",
     "                                 palette)",
+    "  inspect [options] <video>      Render a visual contact sheet + timestamp grid for any local clip or render",
     "  new [options] [dir]            Scaffold a Remotion project whose timing, size, palette and audio match an analyzed",
     "                                 reference",
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
@@ -278,7 +279,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else prompt, else all)"
+          "description": "comma-separated agents: claude, copilot, cursor, opencode, agents, cursor-rules, all (default: detected, else prompt, else all)"
         },
         {
           "flags": "--dir <project>",
@@ -311,8 +312,8 @@
         "Install the bayaan agent skills into this project and add .gitignore entries",
         "",
         "Options:",
-        "  --agents <list>  comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else",
-        "                   prompt, else all)",
+        "  --agents <list>  comma-separated agents: claude, copilot, cursor, opencode, agents, cursor-rules, all (default:",
+        "                   detected, else prompt, else all)",
         "  --dir <project>  project directory (default: current directory)",
         "  --yes            never prompt: use detected agents, else all",
         "  -h, --help       display help for command"
@@ -346,6 +347,7 @@
                 "copilot",
                 "cursor",
                 "opencode",
+                "agents",
                 "cursor-rules"
               ]
             }
@@ -362,6 +364,7 @@
                     "copilot",
                     "cursor",
                     "opencode",
+                    "agents",
                     "cursor-rules"
                   ]
                 },
@@ -398,6 +401,7 @@
                     "copilot",
                     "cursor",
                     "opencode",
+                    "agents",
                     "cursor-rules"
                   ]
                 },
@@ -629,6 +633,32 @@
           "labels": {
             "type": "boolean"
           },
+          "grid": {
+            "type": "object",
+            "properties": {
+              "cols": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "thumbWidth": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "cols",
+              "rows",
+              "thumbWidth"
+            ],
+            "additionalProperties": false
+          },
           "files": {
             "type": "object",
             "properties": {
@@ -821,6 +851,45 @@
             ],
             "additionalProperties": false
           },
+          "crop": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "width",
+                  "height",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "files": {
             "type": "object",
             "properties": {
@@ -914,6 +983,294 @@
       }
     },
     {
+      "name": "inspect",
+      "description": "Render a visual contact sheet + timestamp grid for any local clip or render",
+      "arguments": [
+        {
+          "name": "video",
+          "description": "path to the local video file",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--fps <fps>",
+          "long": "--fps",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "target sampling rate (overrides default --tiles when --tiles is omitted)"
+        },
+        {
+          "flags": "--tiles <n>",
+          "long": "--tiles",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "36",
+          "choices": null,
+          "description": "number of tiles evenly spaced across the range"
+        },
+        {
+          "flags": "--columns <n>",
+          "long": "--columns",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "6",
+          "choices": null,
+          "description": "columns in the contact sheet grid"
+        },
+        {
+          "flags": "--from <seconds>",
+          "long": "--from",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "range start in seconds"
+        },
+        {
+          "flags": "--to <seconds>",
+          "long": "--to",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "range end in seconds"
+        },
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan inspect [options] <video>",
+        "",
+        "Render a visual contact sheet + timestamp grid for any local clip or render",
+        "",
+        "Arguments:",
+        "  video             path to the local video file",
+        "",
+        "Options:",
+        "  --fps <fps>       target sampling rate (overrides default --tiles when --tiles is omitted)",
+        "  --tiles <n>       number of tiles evenly spaced across the range (default: \"36\")",
+        "  --columns <n>     columns in the contact sheet grid (default: \"6\")",
+        "  --from <seconds>  range start in seconds",
+        "  --to <seconds>    range end in seconds",
+        "  --out <file>      output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)",
+        "  -h, --help        display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "video": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "metaFile": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "duration": {
+                "type": "number"
+              },
+              "fps": {
+                "type": "number"
+              },
+              "width": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "audioStreams": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "duration",
+              "fps",
+              "width",
+              "height",
+              "audioStreams"
+            ],
+            "additionalProperties": false
+          },
+          "crop": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "width",
+                  "height",
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "grid": {
+            "type": "object",
+            "properties": {
+              "tiles": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "cols": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "fps": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "tiles",
+              "cols",
+              "rows",
+              "fps"
+            ],
+            "additionalProperties": false
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "row": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "col": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "timestamp": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "index",
+                "row",
+                "col",
+                "timestamp"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "video",
+          "sheet",
+          "metaFile",
+          "meta",
+          "crop",
+          "range",
+          "grid",
+          "tiles"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "new",
       "description": "Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference",
       "arguments": [
@@ -940,6 +1297,18 @@
           "description": "reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)"
         },
         {
+          "flags": "--srt <file>",
+          "long": "--srt",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames"
+        },
+        {
           "flags": "--force",
           "long": "--force",
           "short": null,
@@ -962,6 +1331,7 @@
         "",
         "Options:",
         "  --from-ref <name>  reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)",
+        "  --srt <file>       optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames",
         "  --force            scaffold into a non-empty directory, backing up existing generated files before overwriting",
         "  -h, --help         display help for command"
       ],
@@ -1045,6 +1415,16 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              "cues": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pauses": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -1054,6 +1434,12 @@
             "additionalProperties": false
           },
           "audio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lyrics": {
             "type": [
               "string",
               "null"
@@ -1169,6 +1555,18 @@
           "description": "scene-change score (0-1) above which a cut is detected"
         },
         {
+          "flags": "--srt <file>",
+          "long": "--srt",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames"
+        },
+        {
           "flags": "--agents <list>",
           "long": "--agents",
           "short": null,
@@ -1178,7 +1576,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default: detected, else prompt, else all)"
+          "description": "comma-separated agents: claude, copilot, cursor, opencode, agents, cursor-rules, all (default: detected, else prompt, else all)"
         },
         {
           "flags": "--yes",
@@ -1230,8 +1628,9 @@
         "  --name <name>              reference name (default: slug of the file name)",
         "  --fps <fps>                frames per second to extract (default: \"4\")",
         "  --scene-threshold <score>  scene-change score (0-1) above which a cut is detected (default: \"0.3\")",
-        "  --agents <list>            comma-separated agents: claude, copilot, cursor, opencode, cursor-rules, all (default:",
-        "                             detected, else prompt, else all)",
+        "  --srt <file>               optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames",
+        "  --agents <list>            comma-separated agents: claude, copilot, cursor, opencode, agents, cursor-rules, all",
+        "                             (default: detected, else prompt, else all)",
         "  --yes                      never prompt: use detected agents, else all",
         "  --force                    scaffold into a non-empty directory, backing up existing generated files before overwriting",
         "  --install                  run `npm install` inside the new project directory",
@@ -1293,6 +1692,45 @@
                   "audioStreams"
                 ],
                 "additionalProperties": false
+              },
+              "crop": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "width": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "height": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height",
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "files": {
                 "type": "object",
@@ -1464,6 +1902,16 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
+                  },
+                  "cues": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "pauses": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -1473,6 +1921,12 @@
                 "additionalProperties": false
               },
               "audio": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lyrics": {
                 "type": [
                   "string",
                   "null"
@@ -1556,6 +2010,7 @@
                     "copilot",
                     "cursor",
                     "opencode",
+                    "agents",
                     "cursor-rules"
                   ]
                 }
@@ -1572,6 +2027,7 @@
                         "copilot",
                         "cursor",
                         "opencode",
+                        "agents",
                         "cursor-rules"
                       ]
                     },
@@ -1608,6 +2064,7 @@
                         "copilot",
                         "cursor",
                         "opencode",
+                        "agents",
                         "cursor-rules"
                       ]
                     },

@@ -2,6 +2,7 @@ import { stat, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { detectBeats } from '../analysis/beats.js';
+import { cropBoxSchema, detectCropBox } from '../analysis/crop.js';
 import { buildPalette, sampleFrames } from '../analysis/palette.js';
 import { detectScenes } from '../analysis/scenes.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
@@ -27,7 +28,11 @@ export const analyzeOptionsSchema = z.object({
 
 export type AnalyzeOptions = z.input<typeof analyzeOptionsSchema>;
 
-export const metaFileSchema = mediaInfoSchema.extend({ name: z.string(), source: z.string() });
+export const metaFileSchema = mediaInfoSchema.extend({
+  name: z.string(),
+  source: z.string(),
+  crop: cropBoxSchema.nullable().optional(),
+});
 export type MetaFile = z.infer<typeof metaFileSchema>;
 
 export const analyzeResultSchema = z.object({
@@ -42,6 +47,7 @@ export const analyzeResultSchema = z.object({
     height: z.number(),
     audioStreams: z.number().int(),
   }),
+  crop: cropBoxSchema.nullable().optional(),
   files: z.object({
     meta: z.string(),
     frames: z.string(),
@@ -134,21 +140,29 @@ export async function analyzeVideo(
   const sidecar = path.join(dir, SOURCE_SIDECAR);
   await assertNoSymlinkWithin(dir, sidecar, 'write');
   await writeFile(sidecar, `${input}\n`, 'utf8');
-  await writeJson(files.meta, metaFileSchema.parse({ name, source: path.basename(input), ...info }));
 
   // Frames from earlier runs (possibly at another fps) are stale once the reference is re-analyzed.
   const framesRoot = path.join(dir, 'frames');
   await assertNoSymlinkWithin(dir, framesRoot, 'delete');
   await rm(framesRoot, { recursive: true, force: true });
 
-  const [frames, scenes, beats, samples] = await Promise.all([
+  const cropPromise = detectCropBox(tools, input, {
+    width: info.width,
+    height: info.height,
+    duration: info.duration,
+  });
+  const [crop, frames, scenes, beats, samples] = await Promise.all([
+    cropPromise,
     extractFrames(tools, input, files.frames, { fps: options.fps }),
-    detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration }),
+    cropPromise.then((detectedCrop) =>
+      detectScenes(tools, input, { threshold: options.sceneThreshold, duration: info.duration, crop: detectedCrop }),
+    ),
     detectBeats(tools, input, info.audioStreams[0]?.index ?? null),
     sampleFrames(tools, input, path.join(dir, '.palette-samples.rgb'), options.fps),
   ]);
 
   await Promise.all([
+    writeJson(files.meta, metaFileSchema.parse({ name, source: path.basename(input), ...info, crop })),
     writeJson(files.scenes, scenes),
     writeJson(files.beats, beats),
     writeJson(files.palette, buildPalette(samples, scenes.scenes, options.fps)),
@@ -171,6 +185,7 @@ export async function analyzeVideo(
       height: info.height,
       audioStreams: info.audioStreams.length,
     },
+    crop,
     files: Object.fromEntries(Object.entries(files).map(([key, value]) => [key, rel(value)])),
     counts: {
       frames: frames.length,
@@ -201,6 +216,12 @@ export async function runAnalyze(
     `  meta     ${meta.duration}s · ${meta.fps} fps · ${meta.width}x${meta.height} · ` +
       `${meta.audioStreams} audio stream${meta.audioStreams === 1 ? '' : 's'}`,
   );
+  if (result.crop) {
+    output.info(
+      `  crop     ${result.crop.width}x${result.crop.height}+${result.crop.x}+${result.crop.y} ` +
+        '(active content area; scene cuts scored inside crop)',
+    );
+  }
   output.info(`  frames   ${counts.frames} @ ${result.analysisFps} fps → ${files.frames}/`);
   output.info(`  scenes   ${counts.scenes} (${counts.cuts} cuts, threshold ${result.sceneThreshold}) → ${files.scenes}`);
   output.info(

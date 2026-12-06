@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parseMetadataPrint } from '../media/metadata.js';
 import { roundSeconds } from '../media/time.js';
 import { runFfmpeg, type MediaTools } from '../media/tools.js';
+import type { CropBox } from './crop.js';
 
 export const sceneCutSchema = z.object({ time: z.number(), score: z.number().nullable() });
 export const sceneSchema = z.object({
@@ -56,11 +57,15 @@ export function buildScenes(cuts: readonly SceneCut[], duration: number): Scene[
 export async function detectScenes(
   tools: MediaTools,
   input: string,
-  options: { threshold: number; duration: number },
+  options: { threshold: number; duration: number; crop?: CropBox | null },
 ): Promise<ScenesFile> {
+  const selectFilter = `select='gt(scene,${options.threshold})',metadata=print:file=-`;
+  const vf = options.crop
+    ? `crop=${options.crop.width}:${options.crop.height}:${options.crop.x}:${options.crop.y},${selectFilter}`
+    : selectFilter;
   const result = await runFfmpeg(
     tools,
-    ['-i', input, '-map', '0:v:0', '-an', '-vf', `select='gt(scene,${options.threshold})',metadata=print:file=-`, '-f', 'null', '-'],
+    ['-i', input, '-map', '0:v:0', '-an', '-vf', vf, '-f', 'null', '-'],
     'detecting scene cuts',
   );
   const cuts = parseSceneCuts(result.stdout).filter((cut) => cut.time > 0 && cut.time < options.duration);

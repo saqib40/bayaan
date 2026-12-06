@@ -39,7 +39,8 @@ async function videoFromMeta(name: string, metaPath: string, cwd: string): Promi
       `${displayPath(metaPath, cwd)} does not record the reference video; re-run \`bayaan analyze <video> --name ${name}\` or pass --ref <video>.`,
     );
   }
-  const video = await resolveReferenceSource(path.dirname(metaPath), source, [cwd]);
+  const searchRoots = [cwd, path.dirname(cwd), path.join(cwd, name), path.join(path.dirname(cwd), name)];
+  const video = await resolveReferenceSource(path.dirname(metaPath), source, searchRoots);
   if (!video) {
     throw new BayaanError(
       `Reference video for "${name}" (${source}) was not found; pass --ref <video> or re-run \`bayaan analyze\`.`,

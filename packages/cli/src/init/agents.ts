@@ -11,6 +11,7 @@ import { BayaanError } from '../errors.js';
  *   Older Cursor only reads rules: `.cursor/rules/*.mdc` with `description` / `globs` / `alwaysApply`
  *   frontmatter — https://cursor.com/docs/rules (opt-in `cursor-rules` target below).
  * - OpenCode: `.opencode/skills/<name>/SKILL.md` (also `.claude/skills`, `.agents/skills`) — https://opencode.ai/docs/skills/
+ * - Universal / Antigravity / Codex: `.agents/skills/<name>/SKILL.md`
  */
 export const AGENT_TARGETS = {
   claude: {
@@ -37,6 +38,12 @@ export const AGENT_TARGETS = {
     format: 'skill',
     markers: ['.opencode', 'opencode.json', 'opencode.jsonc'],
   },
+  agents: {
+    label: 'Antigravity / Codex / Agent Skills',
+    dir: '.agents/skills',
+    format: 'skill',
+    markers: ['.agents', '.agent'],
+  },
   'cursor-rules': {
     label: 'Cursor rules (Cursor < 2.4 without Agent Skills)',
     dir: '.cursor/rules',
@@ -61,7 +68,7 @@ export type AgentId = keyof typeof AGENT_TARGETS;
 export const AGENT_IDS = Object.keys(AGENT_TARGETS) as AgentId[];
 
 /** Agents installed when none is given, detected or picked. */
-export const DEFAULT_AGENTS: readonly AgentId[] = ['claude', 'copilot', 'cursor', 'opencode'];
+export const DEFAULT_AGENTS: readonly AgentId[] = ['claude', 'copilot', 'cursor', 'opencode', 'agents'];
 
 export function agentTarget(agent: AgentId): AgentTarget {
   return AGENT_TARGETS[agent];

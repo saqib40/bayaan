@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { listFilters, resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
+import { gridPosition } from '../media/contact-sheet.js';
 import { escapeImagePattern, runFfmpeg, type MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
 import { assertNoSymlinkWithin, isWithin } from '../safety.js';
@@ -24,6 +25,7 @@ import {
 } from '../zoom/range.js';
 
 const peakSchema = z.object({ index: z.number().int(), timestamp: z.number(), file: z.string(), energy: z.number() });
+const zoomGridSchema = z.object({ cols: z.number().int(), rows: z.number().int(), thumbWidth: z.number().int() });
 
 export const zoomMetaSchema = z.object({
   version: z.literal(1),
@@ -33,9 +35,12 @@ export const zoomMetaSchema = z.object({
   frameCount: z.number().int(),
   labels: z.boolean(),
   diffStripGain: z.number(),
+  grid: zoomGridSchema.optional(),
   frames: z.array(
     z.object({
       index: z.number().int(),
+      row: z.number().int().optional(),
+      col: z.number().int().optional(),
       timestamp: z.number(),
       file: z.string(),
       /** Mean absolute luma difference (0–255) from the previous frame; null for the first frame. */
@@ -54,6 +59,7 @@ export const zoomResultSchema = z.object({
   frameCount: z.number().int(),
   expectedFrameCount: z.number().int(),
   labels: z.boolean(),
+  grid: zoomGridSchema.optional(),
   files: z.object({ frames: z.string(), motionSheet: z.string(), diffStrip: z.string(), meta: z.string() }),
   peak: peakSchema.nullable(),
   warnings: z.array(z.string()),
@@ -186,7 +192,8 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     const timestamp = Number(formatZoomSeconds(zoomFrameTimestamp(range, index)));
     const file = zoomFrameFileName(timestamp);
     await rename(path.join(framesDir, name), path.join(framesDir, file));
-    frames.push({ index, timestamp, file: `frames/${file}`, energy: energy[index] ?? null });
+    const { row, col } = gridPosition(index, sheetLayout.cols);
+    frames.push({ index, row, col, timestamp, file: `frames/${file}`, energy: energy[index] ?? null });
   }
   const motionPeak = findMotionPeak(energy);
   const peakFrame = motionPeak ? frames[motionPeak.index] : undefined;
@@ -194,6 +201,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     ? { index: motionPeak.index, timestamp: peakFrame.timestamp, file: peakFrame.file, energy: motionPeak.energy }
     : null;
 
+  const grid = { cols: sheetLayout.cols, rows: sheetLayout.rows, thumbWidth: sheetLayout.thumbWidth };
   const metaPath = path.join(outDir, 'meta.json');
   const meta = zoomMetaSchema.parse({
     version: 1,
@@ -203,6 +211,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     frameCount,
     labels,
     diffStripGain: DIFF_STRIP_GAIN,
+    grid,
     frames,
     peak,
   });
@@ -217,6 +226,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     frameCount,
     expectedFrameCount: expectedFrames,
     labels,
+    grid,
     files: { frames: framesDir, motionSheet, diffStrip, meta: metaPath },
     peak,
     warnings,
@@ -237,7 +247,10 @@ export async function runZoom(
     `Zoomed ${formatZoomSeconds(result.range.from)}–${formatZoomSeconds(result.range.to)}s @ ${result.fps} fps → ${result.frameCount} frames`,
   );
   output.info(`  frames:       ${show(result.files.frames)}/`);
-  output.info(`  motion sheet: ${show(result.files.motionSheet)}${result.labels ? '' : ' (no timestamp labels: drawtext unavailable)'}`);
+  output.info(
+    `  motion sheet: ${show(result.files.motionSheet)}` +
+      (result.labels ? '' : ' (no timestamp labels: drawtext unavailable; see meta.json grid rows/cols)'),
+  );
   output.info(`  diff strip:   ${show(result.files.diffStrip)}`);
   output.info(`  meta:         ${show(result.files.meta)}`);
   if (result.peak) {

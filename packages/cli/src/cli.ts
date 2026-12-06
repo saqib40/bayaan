@@ -8,6 +8,7 @@ import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js'
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
 import { runInit, type InitOptions } from './commands/init.js';
+import { DEFAULT_INSPECT_COLUMNS, DEFAULT_INSPECT_TILES, runInspect, type InspectOptions } from './commands/inspect.js';
 import { runNew } from './commands/new.js';
 import { runStart, type StartOptions } from './commands/start.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
@@ -92,17 +93,32 @@ export function createProgram(): Command {
     });
 
   program
+    .command('inspect')
+    .description('Render a visual contact sheet + timestamp grid for any local clip or render')
+    .argument('<video>', 'path to the local video file')
+    .option('--fps <fps>', 'target sampling rate (overrides default --tiles when --tiles is omitted)')
+    .option('--tiles <n>', 'number of tiles evenly spaced across the range', String(DEFAULT_INSPECT_TILES))
+    .option('--columns <n>', 'columns in the contact sheet grid', String(DEFAULT_INSPECT_COLUMNS))
+    .option('--from <seconds>', 'range start in seconds')
+    .option('--to <seconds>', 'range end in seconds')
+    .option('--out <file>', 'output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)')
+    .action(async (video: string, options: InspectOptions, command: Command) => {
+      process.exitCode = await runInspect(video, options, outputFor(command));
+    });
+
+  program
     .command('new')
     .description('Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference')
     .argument('[dir]', 'project directory (default: current directory)')
     .requiredOption('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
+    .option('--srt <file>', 'optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames')
     .option('--force', 'scaffold into a non-empty directory, backing up existing generated files before overwriting')
     .addHelpText(
       'after',
       '\nThe reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +
         'there from ./.bayaan/reference/<name>/ so the new project is self-contained.',
     )
-    .action(async (dir: string | undefined, options: { fromRef: string; force?: boolean }, command: Command) => {
+    .action(async (dir: string | undefined, options: { fromRef: string; force?: boolean; srt?: string }, command: Command) => {
       const output = outputFor(command);
       const exec = createExec();
       process.exitCode = await runNew(output, dir, options, {
@@ -118,6 +134,7 @@ export function createProgram(): Command {
     .option('--name <name>', 'reference name (default: slug of the file name)')
     .option('--fps <fps>', 'frames per second to extract', '4')
     .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
+    .option('--srt <file>', 'optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames')
     .option('--agents <list>', `comma-separated agents: ${AGENT_IDS.join(', ')}, all (default: detected, else prompt, else all)`)
     .option('--yes', 'never prompt: use detected agents, else all')
     .option('--force', 'scaffold into a non-empty directory, backing up existing generated files before overwriting')

@@ -28,6 +28,12 @@ export function contactSheetLayout(duration: number, tiles = 36, columns = 6): C
   return { tiles: count, columns: cols, rows: Math.ceil(count / cols), fps: roundSeconds(count / duration, 6) };
 }
 
+/** 1-based grid position for a 0-based tile index in left-to-right, top-to-bottom order. */
+export function gridPosition(index: number, columns: number): { row: number; col: number } {
+  const cols = Math.max(1, Math.floor(columns));
+  return { row: Math.floor(index / cols) + 1, col: (index % cols) + 1 };
+}
+
 /** Writes a single JPG grid of evenly spaced frames, in time order left-to-right, top-to-bottom. */
 export async function buildContactSheet(
   tools: MediaTools,
