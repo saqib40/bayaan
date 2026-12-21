@@ -15,6 +15,8 @@ import { runNew } from './commands/new.js';
 import { runPatch, type PatchOptions } from './commands/patch.js';
 import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
 import { runStart, type StartOptions } from './commands/start.js';
+import { runSync, type SyncOptions } from './commands/sync.js';
+import { runTracks } from './commands/tracks.js';
 import { runTranscribe, type TranscribeOptions } from './commands/transcribe.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
@@ -68,6 +70,25 @@ export function createProgram(): Command {
     )
     .action(async (options: InitOptions, command: Command) => {
       process.exitCode = await runInit(outputFor(command), options);
+    });
+
+  program
+    .command('tracks')
+    .description('Profile audio streams across raw multi-track media files (silent, duplicate, or distinct)')
+    .argument('<files...>', 'media files to profile')
+    .action(async (files: string[], _options: unknown, command: Command) => {
+      process.exitCode = await runTracks(files, outputFor(command));
+    });
+
+  program
+    .command('sync')
+    .description('Align multi-POV media files onto a master clock via FFT envelope correlation and optional transcript anchors')
+    .requiredOption('--master <file>', 'master reference media file')
+    .option('--transcripts <dir>', 'directory containing canonical transcript JSON files for phrase-anchor refinement')
+    .option('--out <file>', 'output offsets JSON path (default: .bayaan/sync/offsets.json)')
+    .argument('<targets...>', 'target media files to align onto --master')
+    .action(async (targets: string[], options: SyncOptions, command: Command) => {
+      process.exitCode = await runSync(targets, options, outputFor(command));
     });
 
   program

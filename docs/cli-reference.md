@@ -149,6 +149,30 @@ bayaan analyze ~/refs/launch.mp4 --name launch --fps 8
 bayaan analyze ~/refs/launch.mp4 --name launch-weak --fps 1 --scene-threshold 0.2
 ```
 
+## `bayaan tracks`
+
+Profile every audio stream across multi-track media files and label each as `silent`, `duplicate`, or `distinct`.
+
+```text
+bayaan tracks <files...>
+```
+
+- Reports `meanDb`, `maxDb`, `p50Db`, `p90Db`, `activeRatio`, pairwise correlations, and `duplicateOf`.
+- `--json`: `{ ok, tracks, correlations }`.
+
+## `bayaan sync`
+
+Align one or more multi-POV / multi-cam media files onto `--master` using pure-JS FFT envelope cross-correlation,
+multi-window drift checks, and optional transcript phrase-anchor refinement.
+
+```text
+bayaan sync --master <file> [--transcripts <dir>] [--out <file>] <targets...>
+```
+
+- Sign convention: `master_time = local_time + offsetSeconds`.
+- Writes `.bayaan/sync/offsets.json` by default (`--out` to override).
+- `--json`: `{ ok, convention, master, outFile, offsets }`.
+
 ## `bayaan transcribe`
 
 Transcribe an audio/video file (or import `.srt`, `.vtt`, or `.json`) into canonical `.bayaan/transcripts/<name>.json`

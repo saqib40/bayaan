@@ -19,6 +19,7 @@ export const GITIGNORE_ENTRIES: readonly string[] = [
   '.bayaan/renders/',
   '.bayaan/inspect/',
   '.bayaan/transcripts/',
+  '.bayaan/sync/',
   'public/audio/reference.*',
 ];
 

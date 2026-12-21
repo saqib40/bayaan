@@ -145,6 +145,39 @@ export {
 } from './media/contact-sheet.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
+  profileTracks,
+  runTracks,
+  trackProfileSchema,
+  tracksResultSchema,
+  type TrackProfile,
+  type TracksResult,
+  type TracksDeps,
+} from './commands/tracks.js';
+export {
+  syncFootage,
+  runSync,
+  syncEntrySchema,
+  syncResultSchema,
+  type SyncEntry,
+  type SyncOptions,
+  type SyncResult,
+  type SyncDeps,
+} from './commands/sync.js';
+export {
+  ENVELOPE_RATE,
+  SYNC_SAMPLE_RATE,
+  computeTrackMetrics,
+  extractMonoPcm,
+  fftCrossCorrelate,
+  matchPhraseAnchors,
+  pearsonCorrelation,
+  probeAudioStreams,
+  type CrossCorrelationResult,
+  type PhraseAnchorResult,
+  type ProbedAudioStream,
+  type TrackMetrics,
+} from './sync/audio-dsp.js';
+export {
   transcribeMedia,
   runTranscribe,
   transcribeResultSchema,

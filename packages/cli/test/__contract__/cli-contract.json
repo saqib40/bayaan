@@ -59,6 +59,10 @@
     "Commands:",
     "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
+    "  tracks <files...>              Profile audio streams across raw multi-track media files (silent, duplicate, or",
+    "                                 distinct)",
+    "  sync [options] <targets...>    Align multi-POV media files onto a master clock via FFT envelope correlation and",
+    "                                 optional transcript anchors",
     "  transcribe [options] <input>   Transcribe audio/video (or import .srt/.vtt/.json) into canonical",
     "                                 .bayaan/transcripts/<name>.json + .md",
     "  zoom [options] <video>         Re-extract one time range at high fps with a motion contact sheet and frame-difference",
@@ -625,6 +629,318 @@
           "gitignore",
           "summary",
           "nextSteps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "tracks",
+      "description": "Profile audio streams across raw multi-track media files (silent, duplicate, or distinct)",
+      "arguments": [
+        {
+          "name": "files",
+          "description": "media files to profile",
+          "required": true,
+          "variadic": true,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [],
+      "help": [
+        "Usage: bayaan tracks [options] <files...>",
+        "",
+        "Profile audio streams across raw multi-track media files (silent, duplicate, or distinct)",
+        "",
+        "Arguments:",
+        "  files       media files to profile",
+        "",
+        "Options:",
+        "  -h, --help  display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "streamIndex": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "channels": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "codec": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "meanDb": {
+                  "type": "number"
+                },
+                "maxDb": {
+                  "type": "number"
+                },
+                "p50Db": {
+                  "type": "number"
+                },
+                "p90Db": {
+                  "type": "number"
+                },
+                "activeRatio": {
+                  "type": "number"
+                },
+                "label": {
+                  "type": "string",
+                  "enum": [
+                    "silent",
+                    "duplicate",
+                    "distinct"
+                  ]
+                },
+                "duplicateOf": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "file",
+                "streamIndex",
+                "channels",
+                "codec",
+                "meanDb",
+                "maxDb",
+                "p50Db",
+                "p90Db",
+                "activeRatio",
+                "label",
+                "duplicateOf"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "correlations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "string"
+                },
+                "b": {
+                  "type": "string"
+                },
+                "correlation": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "correlation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "tracks",
+          "correlations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sync",
+      "description": "Align multi-POV media files onto a master clock via FFT envelope correlation and optional transcript anchors",
+      "arguments": [
+        {
+          "name": "targets",
+          "description": "target media files to align onto --master",
+          "required": true,
+          "variadic": true,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--master <file>",
+          "long": "--master",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "master reference media file"
+        },
+        {
+          "flags": "--transcripts <dir>",
+          "long": "--transcripts",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "directory containing canonical transcript JSON files for phrase-anchor refinement"
+        },
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output offsets JSON path (default: .bayaan/sync/offsets.json)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan sync [options] <targets...>",
+        "",
+        "Align multi-POV media files onto a master clock via FFT envelope correlation and optional transcript anchors",
+        "",
+        "Arguments:",
+        "  targets              target media files to align onto --master",
+        "",
+        "Options:",
+        "  --master <file>      master reference media file",
+        "  --transcripts <dir>  directory containing canonical transcript JSON files for phrase-anchor refinement",
+        "  --out <file>         output offsets JSON path (default: .bayaan/sync/offsets.json)",
+        "  -h, --help           display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "convention": {
+            "type": "string",
+            "const": "master_time = local_time + offsetSeconds"
+          },
+          "master": {
+            "type": "string"
+          },
+          "outFile": {
+            "type": "string"
+          },
+          "offsets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "streamIndex": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "offsetSeconds": {
+                  "type": "number"
+                },
+                "envelopeOffsetSeconds": {
+                  "type": "number"
+                },
+                "zScore": {
+                  "type": "number"
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "envelope-fft",
+                    "phrase-anchor"
+                  ]
+                },
+                "anchorInliers": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "falsePeakRescued": {
+                  "type": "boolean"
+                },
+                "driftSeconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "file",
+                "streamIndex",
+                "offsetSeconds",
+                "envelopeOffsetSeconds",
+                "zScore",
+                "method",
+                "anchorInliers",
+                "falsePeakRescued",
+                "driftSeconds",
+                "warnings"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "convention",
+          "master",
+          "outFile",
+          "offsets"
         ],
         "additionalProperties": false
       }
