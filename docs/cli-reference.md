@@ -189,19 +189,21 @@ bayaan zoom ref.mp4 --from 23 --to 23.8 --fps 60
 Render a visual contact sheet + timestamp grid for any local clip or render (e.g. candidate footage or Phase 9 renders).
 
 ```text
-bayaan inspect <video> [--fps <fps>] [--tiles <n>] [--columns <n>] [--from <seconds>] [--to <seconds>] [--out <file>]
-               [--no-audio-qc] [--target-lufs <lufs>] [--max-true-peak <dbfs>]
+bayaan inspect <video> [--fps <fps>] [--step <seconds>] [--tiles <n>] [--columns <n>] [--from <seconds>] [--to <seconds>]
+               [--out <file>] [--fast-seek] [--no-audio-qc] [--target-lufs <lufs>] [--max-true-peak <dbfs>]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `<video>` | | Path to the local video file (URLs are rejected) |
 | `--fps <fps>` | | Target sampling rate (overrides default `--tiles` when `--tiles` is omitted) |
+| `--step <seconds>` | | Sample one tile every N seconds using fast input-side keyframe seeking |
 | `--tiles <n>` | `36` | Number of tiles evenly spaced across the range (max `100`) |
 | `--columns <n>` | `6` | Columns in the contact sheet grid |
 | `--from <seconds>` | `0` | Range start |
 | `--to <seconds>` | video duration | Range end |
 | `--out <file>` | `.bayaan/inspect/<name>.jpg` | Output JPG path inside the project (writes `<name>.meta.json` alongside it) |
+| `--fast-seek` | | Use fast input-side keyframe seeks for multi-hour footage (skips full-decode QA) |
 | `--no-audio-qc` | | Skip `ebur128` loudness, beat and cut-to-audio analysis |
 | `--target-lufs <lufs>` | `-14` | Target integrated loudness (LUFS) for warnings (`target ± 3 LUFS`) |
 | `--max-true-peak <dbfs>` | `-1.0` | Maximum true peak (dBFS) before warning |

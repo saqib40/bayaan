@@ -21,7 +21,7 @@ import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
 import { annotateSheetWithBitmapLabels, formatBadgeTimestamp } from '../media/bitmap-labels.js';
-import { buildContactSheet, gridPosition } from '../media/contact-sheet.js';
+import { buildContactSheet, buildFastSeekContactSheet, gridPosition } from '../media/contact-sheet.js';
 import { probeMedia } from '../media/probe.js';
 import { roundSeconds } from '../media/time.js';
 import type { MediaTools } from '../media/tools.js';
@@ -38,11 +38,13 @@ const DURATION_TOLERANCE = 0.05;
 
 export interface InspectOptions {
   fps?: string;
+  step?: string;
   tiles?: string;
   columns?: string;
   from?: string;
   to?: string;
   out?: string;
+  fastSeek?: boolean;
   audioQc?: boolean;
   targetLufs?: string;
   maxTruePeak?: string;
@@ -74,6 +76,7 @@ export const inspectResultSchema = z.object({
     audioStreams: z.number().int(),
   }),
   crop: cropBoxSchema.nullable(),
+  fastSeek: z.boolean().optional(),
   motion: motionAnalysisSchema,
   edgeSeams: z.array(edgeSeamSchema),
   audio: z
@@ -160,8 +163,27 @@ export async function inspectVideo(
   }
   const span = to - parsedFrom;
 
+  const fastSeek = options.fastSeek === true || options.step !== undefined;
+  let stepTimestamps: number[] | null = null;
   let requestedTiles: number;
-  if (options.tiles !== undefined) {
+  let cappedStepWarning: string | null = null;
+  if (options.step !== undefined) {
+    const step = parseZoomNumber('step', options.step);
+    if (step <= 0) throw new BayaanError(`--step must be > 0 (got ${options.step}).`);
+    const maxTiles = options.tiles !== undefined ? parsePositiveInt('tiles', options.tiles, MAX_INSPECT_TILES) : MAX_INSPECT_TILES;
+    const all: number[] = [];
+    for (let t = parsedFrom; t < Math.max(parsedFrom + 0.001, to - 0.05); t += step) {
+      all.push(roundSeconds(t));
+      if (all.length >= maxTiles) {
+        if (t + step < to - 0.05) {
+          cappedStepWarning = `Capped --step ${step}s at ${maxTiles} tiles (raise --tiles or --step to cover the full range).`;
+        }
+        break;
+      }
+    }
+    stepTimestamps = all.length > 0 ? all : [roundSeconds(parsedFrom)];
+    requestedTiles = stepTimestamps.length;
+  } else if (options.tiles !== undefined) {
     requestedTiles = parsePositiveInt('tiles', options.tiles, MAX_INSPECT_TILES);
   } else if (options.fps !== undefined) {
     const fps = parseZoomNumber('fps', options.fps);
@@ -170,72 +192,90 @@ export async function inspectVideo(
   } else {
     requestedTiles = DEFAULT_INSPECT_TILES;
   }
+  if (fastSeek && stepTimestamps === null) {
+    stepTimestamps = Array.from({ length: requestedTiles }, (_, index) =>
+      roundSeconds(Math.min(Math.max(parsedFrom, to - 0.05), parsedFrom + (index * span) / requestedTiles)),
+    );
+  }
 
   await mkdir(path.dirname(outFile), { recursive: true });
   const ext = path.extname(outFile);
   const stemPath = ext ? outFile.slice(0, -ext.length) : outFile;
   const edgeTemp = `${stemPath}.edge-probe.gray`;
 
-  const cropPromise = detectCropBox(tools, videoPath, { width: info.width, height: info.height, duration: info.duration });
-  const audioStream = info.audioStreams[0]?.index ?? null;
-  const [crop, layout, motion, rawEdgeSeams, scenes, beats, loudness] = await Promise.all([
-    cropPromise,
-    buildContactSheet(tools, videoPath, outFile, {
-      duration: span,
-      from: parsedFrom,
-      tiles: requestedTiles,
-      columns: parsedColumns,
-    }),
-    analyzeMotionRanges(tools, videoPath, { from: parsedFrom, to, sourceFps: info.fps }),
-    inspectEdgeSeams(tools, videoPath, edgeTemp, { from: parsedFrom, to, width: info.width, height: info.height }),
-    audioStream !== null && runAudioQc
-      ? cropPromise.then((detectedCrop) =>
-          detectScenes(tools, videoPath, { threshold: 0.3, duration: info.duration, crop: detectedCrop }),
-        )
-      : Promise.resolve(null),
-    audioStream !== null && runAudioQc ? detectBeats(tools, videoPath, audioStream) : Promise.resolve(null),
-    audioStream !== null && runAudioQc
-      ? measureAudioLoudness(tools, videoPath, audioStream, { from: parsedFrom, to, targetLufs, maxTruePeakDbfs })
-      : Promise.resolve(null),
-  ]);
-
-  const edgeSeams = filterRedundantCropBorders(rawEdgeSeams, crop, info.width, info.height);
-  const audio =
-    scenes && beats && beats.dynamics
-      ? {
-          dynamics: beats.dynamics,
-          sync: analyzeCutAudioAlignment(
-            scenes.cuts.filter((c) => c.time >= parsedFrom && c.time <= to),
-            beats.beats.filter((b) => b.time >= parsedFrom && b.time <= to),
-          ),
-          ...(loudness ? { loudness } : {}),
-        }
-      : null;
-
+  let crop: CropBox | null = null;
+  let layout: Awaited<ReturnType<typeof buildContactSheet>>;
+  let motion: z.infer<typeof motionAnalysisSchema>;
+  let edgeSeams: EdgeSeam[] = [];
+  let audio: z.infer<typeof inspectResultSchema>['audio'] = null;
   const warnings: string[] = [];
-  if (motion.activeRange === null) {
-    warnings.push(`No frame motion detected (mean delta ${motion.meanMotion} < 0.4) — clip appears frozen/static.`);
+
+  if (fastSeek && stepTimestamps) {
+    layout = await buildFastSeekContactSheet(tools, videoPath, outFile, {
+      timestamps: stepTimestamps,
+      columns: parsedColumns,
+    });
+    motion = { sampleFps: 0, meanMotion: 0, activeRange: null, deadRanges: [] };
+    warnings.push('Fast-seek mode active: skipped full-decode motion, crop, edge-seam, and audio QA checks.');
+    if (cappedStepWarning) warnings.push(cappedStepWarning);
   } else {
-    for (const dead of motion.deadRanges) {
-      warnings.push(`Frozen/static segment ${dead.from}–${dead.to}s (${dead.duration}s).`);
+    const cropPromise = detectCropBox(tools, videoPath, { width: info.width, height: info.height, duration: info.duration });
+    const audioStream = info.audioStreams[0]?.index ?? null;
+    const [detectedCrop, sheetLayout, motionRes, rawEdgeSeams, scenes, beats, loudness] = await Promise.all([
+      cropPromise,
+      buildContactSheet(tools, videoPath, outFile, {
+        duration: span,
+        from: parsedFrom,
+        tiles: requestedTiles,
+        columns: parsedColumns,
+      }),
+      analyzeMotionRanges(tools, videoPath, { from: parsedFrom, to, sourceFps: info.fps }),
+      inspectEdgeSeams(tools, videoPath, edgeTemp, { from: parsedFrom, to, width: info.width, height: info.height }),
+      audioStream !== null && runAudioQc
+        ? cropPromise.then((c) => detectScenes(tools, videoPath, { threshold: 0.3, duration: info.duration, crop: c }))
+        : Promise.resolve(null),
+      audioStream !== null && runAudioQc ? detectBeats(tools, videoPath, audioStream) : Promise.resolve(null),
+      audioStream !== null && runAudioQc
+        ? measureAudioLoudness(tools, videoPath, audioStream, { from: parsedFrom, to, targetLufs, maxTruePeakDbfs })
+        : Promise.resolve(null),
+    ]);
+
+    crop = detectedCrop;
+    layout = sheetLayout;
+    motion = motionRes;
+    edgeSeams = filterRedundantCropBorders(rawEdgeSeams, crop, info.width, info.height);
+    audio =
+      scenes && beats && beats.dynamics
+        ? {
+            dynamics: beats.dynamics,
+            sync: analyzeCutAudioAlignment(
+              scenes.cuts.filter((c) => c.time >= parsedFrom && c.time <= to),
+              beats.beats.filter((b) => b.time >= parsedFrom && b.time <= to),
+            ),
+            ...(loudness ? { loudness } : {}),
+          }
+        : null;
+
+    if (motion.activeRange === null) {
+      warnings.push(`No frame motion detected (mean delta ${motion.meanMotion} < 0.4) — clip appears frozen/static.`);
+    } else {
+      for (const dead of motion.deadRanges) {
+        warnings.push(`Frozen/static segment ${dead.from}–${dead.to}s (${dead.duration}s).`);
+      }
     }
-  }
-  for (const seam of edgeSeams) {
-    const label = seam.kind === 'dark-border' ? 'baked dark border' : 'edge seam';
-    warnings.push(`${seam.edge} ${label} (~${seam.widthPx}px; edge luma ${seam.edgeMean} vs interior ${seam.interiorMean}).`);
-  }
-  if (loudness) {
-    warnings.push(...loudness.warnings);
+    for (const seam of edgeSeams) {
+      const label = seam.kind === 'dark-border' ? 'baked dark border' : 'edge seam';
+      warnings.push(`${seam.edge} ${label} (~${seam.widthPx}px; edge luma ${seam.edgeMean} vs interior ${seam.interiorMean}).`);
+    }
+    if (loudness) warnings.push(...loudness.warnings);
   }
 
   const tiles = Array.from({ length: layout.tiles }, (_, index) => {
     const { row, col } = gridPosition(index, layout.columns);
-    return {
-      index,
-      row,
-      col,
-      timestamp: roundSeconds(Math.min(to, parsedFrom + index / layout.fps)),
-    };
+    const timestamp = stepTimestamps
+      ? (stepTimestamps[index] ?? parsedFrom)
+      : roundSeconds(Math.min(to, parsedFrom + index / layout.fps));
+    return { index, row, col, timestamp };
   });
 
   await annotateSheetWithBitmapLabels(
@@ -264,6 +304,7 @@ export async function inspectVideo(
       audioStreams: info.audioStreams.length,
     },
     crop,
+    ...(fastSeek ? { fastSeek: true } : {}),
     motion,
     edgeSeams,
     audio,
@@ -296,12 +337,16 @@ export async function runInspect(
   if (result.crop) {
     output.info(`  crop   ${result.crop.width}x${result.crop.height}+${result.crop.x}+${result.crop.y}`);
   }
-  output.info(
-    `  motion mean ${result.motion.meanMotion}` +
-      (result.motion.activeRange
-        ? ` · active ${result.motion.activeRange.from}–${result.motion.activeRange.to}s`
-        : ' · active: none (frozen)'),
-  );
+  if (result.fastSeek) {
+    output.info('  mode   fast-seek (full-decode QA skipped)');
+  } else {
+    output.info(
+      `  motion mean ${result.motion.meanMotion}` +
+        (result.motion.activeRange
+          ? ` · active ${result.motion.activeRange.from}–${result.motion.activeRange.to}s`
+          : ' · active: none (frozen)'),
+    );
+  }
   if (result.audio?.loudness) {
     const { integratedLufs, lra, truePeakDbfs } = result.audio.loudness;
     const fmt = (value: number | null, unit: string) => (value === null ? 'n/a' : `${value.toFixed(1)} ${unit}`);

@@ -1017,6 +1017,18 @@
           "description": "target sampling rate (overrides default --tiles when --tiles is omitted)"
         },
         {
+          "flags": "--step <seconds>",
+          "long": "--step",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "sample one tile every N seconds using fast input-side keyframe seeking"
+        },
+        {
           "flags": "--tiles <n>",
           "long": "--tiles",
           "short": null,
@@ -1077,6 +1089,18 @@
           "description": "output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)"
         },
         {
+          "flags": "--fast-seek",
+          "long": "--fast-seek",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "use fast input-side keyframe seeks for multi-hour raw footage (skips full-decode QA)"
+        },
+        {
           "flags": "--no-audio-qc",
           "long": "--no-audio-qc",
           "short": null,
@@ -1123,11 +1147,13 @@
         "",
         "Options:",
         "  --fps <fps>             target sampling rate (overrides default --tiles when --tiles is omitted)",
+        "  --step <seconds>        sample one tile every N seconds using fast input-side keyframe seeking",
         "  --tiles <n>             number of tiles evenly spaced across the range (default: \"36\")",
         "  --columns <n>           columns in the contact sheet grid (default: \"6\")",
         "  --from <seconds>        range start in seconds",
         "  --to <seconds>          range end in seconds",
         "  --out <file>            output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)",
+        "  --fast-seek             use fast input-side keyframe seeks for multi-hour raw footage (skips full-decode QA)",
         "  --no-audio-qc           skip audio loudness, beat and cut-to-audio analysis",
         "  --target-lufs <lufs>    target integrated loudness for warnings (default: -14)",
         "  --max-true-peak <dbfs>  maximum true peak dBFS before warning (default: -1.0)",
@@ -1222,6 +1248,9 @@
                 "type": "null"
               }
             ]
+          },
+          "fastSeek": {
+            "type": "boolean"
           },
           "motion": {
             "type": "object",

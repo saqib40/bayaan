@@ -276,6 +276,26 @@ describe('inspect QA and audio dynamics helpers', () => {
     const skipped = await inspectVideo(loudClip, { tiles: '4', audioQc: false }, { cwd: project });
     expect(skipped.audio).toBeNull();
   }, 30_000);
+
+  it('supports --fast-seek and --step with cleanup and skipped full-decode QA (#20)', async () => {
+    const project = path.join(workDir, 'inspect-fast-seek-proj');
+    mkdirSync(project, { recursive: true });
+    const res = await inspectVideo(fullFrameClip, { fastSeek: true, step: '0.75', columns: '2' }, { cwd: project });
+    expect(res.fastSeek).toBe(true);
+    expect(res.audio).toBeNull();
+    expect(res.crop).toBeNull();
+    expect(res.tiles.map((t) => t.timestamp)).toEqual([0, 0.75, 1.5, 2.25]);
+    expect(res.grid).toMatchObject({ cols: 2, rows: 2, tiles: 4 });
+    expect(res.warnings.some((w) => /Fast-seek/i.test(w))).toBe(true);
+    expect(existsSync(path.join(project, res.sheet))).toBe(true);
+    const { readdirSync } = await import('node:fs');
+    const leftover = readdirSync(path.join(project, '.bayaan', 'inspect')).filter((f) => f.startsWith('.fast-seek-'));
+    expect(leftover).toEqual([]);
+
+    const capped = await inspectVideo(fullFrameClip, { step: '0.5', tiles: '3' }, { cwd: project });
+    expect(capped.tiles).toHaveLength(3);
+    expect(capped.warnings.some((w) => /Capped --step/i.test(w))).toBe(true);
+  }, 30_000);
 });
 
 describe('subtitles and new --srt', () => {

@@ -125,6 +125,15 @@ export {
   type GridGeometry,
   type TileLabelBadge,
 } from './media/bitmap-labels.js';
+export {
+  buildContactSheet,
+  buildFastSeekContactSheet,
+  contactSheetLayout,
+  gridPosition,
+  type ContactSheetLayout,
+  type ContactSheetOptions,
+  type FastSeekSheetOptions,
+} from './media/contact-sheet.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
   startProject,
@@ -176,7 +185,6 @@ export { dominantColors, buildPalette, sampleFrames, paletteFileSchema, type Pal
 export { parseProbeOutput, parseFrameRate, probeMedia, mediaInfoSchema, type MediaInfo } from './media/probe.js';
 export { parseMetadataPrint, type MetadataFrame } from './media/metadata.js';
 export { extractFrames, type ExtractFramesOptions, type ExtractedFrame } from './media/frames.js';
-export { buildContactSheet, contactSheetLayout, type ContactSheetLayout, type ContactSheetOptions } from './media/contact-sheet.js';
 export { formatTimestamp, frameFileName, parseFrameFileName, roundSeconds } from './media/time.js';
 export { runFfmpeg, type MediaTools } from './media/tools.js';
 export {
