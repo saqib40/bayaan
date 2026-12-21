@@ -141,7 +141,8 @@ describe('bayaan init: idempotency', () => {
     expect(second.files.length).toBe(first.files.length);
     expect(second.files.every((file) => file.status === 'unchanged')).toBe(true);
     expect(second.gitignore.status).toBe('unchanged');
-    expect(second.summary).toEqual({ created: 0, updated: 0, unchanged: first.files.length + 1 });
+    expect(second.envExample?.status).toBe('unchanged');
+    expect(second.summary).toEqual({ created: 0, updated: 0, unchanged: first.files.length + 2 });
   });
 
   it('restores a modified skill file and leaves user files in skill folders and elsewhere alone', async () => {

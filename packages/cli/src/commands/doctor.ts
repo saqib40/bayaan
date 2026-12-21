@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
 import { checkRemotionVersions, versionMismatchSchema } from '../audit/remotion-versions.js';
+import { inspectSttReadiness, sttReadinessSchema } from '../stt/env.js';
 import { ExitCode, type ExitCodeValue } from '../errors.js';
 import {
   OPTIONAL_FILTERS,
@@ -38,6 +39,7 @@ export const doctorReportSchema = z.object({
     version: z.string().nullable(),
     mismatches: z.array(versionMismatchSchema).optional(),
   }),
+  stt: sttReadinessSchema.optional(),
 });
 
 export type DoctorReport = z.infer<typeof doctorReportSchema>;
@@ -94,6 +96,7 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
 
   const remotionInfo = findRemotion(deps.cwd);
   const versionCheck = checkRemotionVersions(deps.cwd);
+  const stt = inspectSttReadiness(deps.cwd);
   return doctorReportSchema.parse({
     ok: node.ok && ffmpeg.ok && ffprobe.ok && filtersOk,
     node,
@@ -104,6 +107,7 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
       ...remotionInfo,
       mismatches: versionCheck.mismatches,
     },
+    stt,
   });
 }
 
@@ -166,6 +170,19 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
     output.error(
       `warning: ${mismatch.pkg} (${mismatch.version} in ${mismatch.location}) does not match remotion ${mismatch.expected}.`,
     );
+  }
+  if (report.stt) {
+    output.info(
+      report.stt.whisperCli.found
+        ? `[ok ] whisper-cli found (${report.stt.whisperCli.path})`
+        : '[-- ] whisper-cli not found (optional local STT: `brew install whisper-cpp`)',
+    );
+    for (const [envVar, isSet] of Object.entries(report.stt.keys)) {
+      output.info(`[${isSet ? 'ok ' : '-- '}] ${envVar} ${isSet ? 'set' : 'unset'}`);
+    }
+    if (report.stt.customCmdSet) {
+      output.info('[ok ] BAYAAN_STT_CUSTOM_CMD set');
+    }
   }
   output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
   return exitCodeFor(report);

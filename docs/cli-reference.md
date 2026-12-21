@@ -149,6 +149,20 @@ bayaan analyze ~/refs/launch.mp4 --name launch --fps 8
 bayaan analyze ~/refs/launch.mp4 --name launch-weak --fps 1 --scene-threshold 0.2
 ```
 
+## `bayaan transcribe`
+
+Transcribe an audio/video file (or import `.srt`, `.vtt`, or `.json`) into canonical `.bayaan/transcripts/<name>.json`
+and readable `.md`.
+
+```text
+bayaan transcribe <input> [--provider <name>] [--from <file>] [--name <name>] [--normalize] [--keyterms <list>] [--out <path>]
+```
+
+- Providers: `auto` (default: local `whisper-cli` + model → first configured `.env` key → `BAYAAN_STT_CUSTOM_CMD`),
+  `local`, `sarvam`, `deepgram`, `groq`, `openai`, `custom`, `off`.
+- Exits `0` cleanly with a setup hint when no STT provider is configured.
+- `--json`: `{ ok, skipped, provider, source, json, markdown, segments, message? }`.
+
 ## `bayaan zoom`
 
 Re-extract one time range at high fps with a motion contact sheet and frame-difference strip.

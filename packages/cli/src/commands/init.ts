@@ -6,6 +6,7 @@ import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { AGENT_IDS, agentTarget, DEFAULT_AGENTS, detectAgents, isAgentId, parseAgentList, type AgentId } from '../init/agents.js';
 import { ensureGitignore } from '../init/gitignore.js';
 import { loadSkills, planSkillFiles, resolveSkillsDir, writeIfChanged, type FileStatus } from '../init/skills.js';
+import { ensureEnvExample } from '../stt/env.js';
 import type { Output } from '../output.js';
 import { assertNoSymlinkWithin } from '../safety.js';
 import { displayPath } from '../workspace.js';
@@ -32,6 +33,7 @@ export const initResultSchema = z.object({
   skills: z.array(z.string()),
   files: z.array(z.object({ agent: agentIdSchema, skill: z.string(), path: z.string(), status: fileStatusSchema })),
   gitignore: z.object({ path: z.string(), status: fileStatusSchema, added: z.array(z.string()) }),
+  envExample: z.object({ path: z.string(), status: fileStatusSchema }).optional(),
   summary: z.object({ created: z.number().int(), updated: z.number().int(), unchanged: z.number().int() }),
   nextSteps: z.array(z.string()),
 });
@@ -131,8 +133,14 @@ export async function initProject(options: InitOptions = {}, overrides: Partial<
   const gitignorePath = path.join(projectDir, '.gitignore');
   await assertNoSymlinkWithin(projectDir, gitignorePath, 'write');
   const gitignore = await ensureGitignore(gitignorePath);
+  const envExamplePath = path.join(projectDir, '.env.example');
+  await assertNoSymlinkWithin(projectDir, envExamplePath, 'write');
+  const envExampleStatus = await ensureEnvExample(envExamplePath);
 
-  const count = (status: FileStatus) => files.filter((file) => file.status === status).length + (gitignore.status === status ? 1 : 0);
+  const count = (status: FileStatus) =>
+    files.filter((file) => file.status === status).length +
+    (gitignore.status === status ? 1 : 0) +
+    (envExampleStatus === status ? 1 : 0);
   return initResultSchema.parse({
     ok: true,
     directory: displayPath(projectDir, deps.cwd),
@@ -142,6 +150,7 @@ export async function initProject(options: InitOptions = {}, overrides: Partial<
     skills: skills.map((skill) => skill.name),
     files,
     gitignore: { path: '.gitignore', ...gitignore },
+    envExample: { path: '.env.example', status: envExampleStatus },
     summary: { created: count('created'), updated: count('updated'), unchanged: count('unchanged') },
     nextSteps: NEXT_STEPS.map((step) => step.replace(/\s+#.*$/, '')),
   });
@@ -165,6 +174,9 @@ export async function runInit(output: Output, options: InitOptions, overrides: P
   for (const file of result.files) output.info(`  ${file.status.padEnd(9)} ${file.path}`);
   const { gitignore } = result;
   output.info(`  ${gitignore.status.padEnd(9)} ${gitignore.path}${gitignore.added.length ? ` (+${gitignore.added.length} entries)` : ''}`);
+  if (result.envExample) {
+    output.info(`  ${result.envExample.status.padEnd(9)} ${result.envExample.path}`);
+  }
   const { created, updated, unchanged } = result.summary;
   output.info(`${created} created, ${updated} updated, ${unchanged} unchanged. Re-run \`bayaan init\` after upgrading bayaan.`);
   output.info('');

@@ -15,6 +15,7 @@ import { runNew } from './commands/new.js';
 import { runPatch, type PatchOptions } from './commands/patch.js';
 import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
 import { runStart, type StartOptions } from './commands/start.js';
+import { runTranscribe, type TranscribeOptions } from './commands/transcribe.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
@@ -67,6 +68,20 @@ export function createProgram(): Command {
     )
     .action(async (options: InitOptions, command: Command) => {
       process.exitCode = await runInit(outputFor(command), options);
+    });
+
+  program
+    .command('transcribe')
+    .description('Transcribe audio/video (or import .srt/.vtt/.json) into canonical .bayaan/transcripts/<name>.json + .md')
+    .argument('<input>', 'audio or video file (or placeholder path when using --from)')
+    .option('--provider <name>', 'STT provider: auto, local, sarvam, deepgram, groq, openai, custom, off')
+    .option('--from <file>', 'import an existing .srt, .vtt, or .json transcript instead of running STT')
+    .option('--name <name>', 'output transcript name (default: slug of input file name)')
+    .option('--normalize', 'apply loudness normalization before transcription (useful for low-gain mics)')
+    .option('--keyterms <list>', 'comma-separated prompt/keyterms hint for the STT provider')
+    .option('--out <path>', 'custom output path inside the project (writes .json and .md)')
+    .action(async (input: string, options: TranscribeOptions, command: Command) => {
+      process.exitCode = await runTranscribe(input, options, outputFor(command));
     });
 
   program

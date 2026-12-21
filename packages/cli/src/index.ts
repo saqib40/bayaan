@@ -145,6 +145,38 @@ export {
 } from './media/contact-sheet.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
+  transcribeMedia,
+  runTranscribe,
+  transcribeResultSchema,
+  type TranscribeOptions,
+  type TranscribeResult,
+  type TranscribeDeps,
+} from './commands/transcribe.js';
+export {
+  ENV_EXAMPLE_CONTENT,
+  STT_ENV_KEYS,
+  STT_PROVIDERS,
+  ensureEnvExample,
+  inspectSttReadiness,
+  loadProjectEnv,
+  parseDotEnv,
+  resolveSttProvider,
+  sttReadinessSchema,
+  type ResolvedSttProvider,
+  type SttProviderOption,
+  type SttReadiness,
+} from './stt/env.js';
+export {
+  buildCustomCommandArgv,
+  formatTranscriptMarkdown,
+  parseImportedTranscript,
+  transcriptSchema,
+  transcriptSegmentSchema,
+  transcriptWordSchema,
+  type Transcript,
+  type TranscriptSegment,
+} from './stt/transcript.js';
+export {
   auditProject,
   runAudit,
   auditFindingSchema,

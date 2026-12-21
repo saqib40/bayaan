@@ -59,6 +59,8 @@
     "Commands:",
     "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
+    "  transcribe [options] <input>   Transcribe audio/video (or import .srt/.vtt/.json) into canonical",
+    "                                 .bayaan/transcripts/<name>.json + .md",
     "  zoom [options] <video>         Re-extract one time range at high fps with a motion contact sheet and frame-difference",
     "                                 strip",
     "  analyze [options] <video>      Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats,",
@@ -286,6 +288,72 @@
               "version"
             ],
             "additionalProperties": false
+          },
+          "stt": {
+            "type": "object",
+            "properties": {
+              "configuredProvider": {
+                "type": "string"
+              },
+              "whisperCli": {
+                "type": "object",
+                "properties": {
+                  "found": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "found",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              "whisperModel": {
+                "type": "object",
+                "properties": {
+                  "found": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "found",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              "keys": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              },
+              "customCmdSet": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "configuredProvider",
+              "whisperCli",
+              "whisperModel",
+              "keys",
+              "customCmdSet"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -492,6 +560,27 @@
             ],
             "additionalProperties": false
           },
+          "envExample": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "updated",
+                  "unchanged"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "status"
+            ],
+            "additionalProperties": false
+          },
           "summary": {
             "type": "object",
             "properties": {
@@ -536,6 +625,163 @@
           "gitignore",
           "summary",
           "nextSteps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "transcribe",
+      "description": "Transcribe audio/video (or import .srt/.vtt/.json) into canonical .bayaan/transcripts/<name>.json + .md",
+      "arguments": [
+        {
+          "name": "input",
+          "description": "audio or video file (or placeholder path when using --from)",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--provider <name>",
+          "long": "--provider",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "STT provider: auto, local, sarvam, deepgram, groq, openai, custom, off"
+        },
+        {
+          "flags": "--from <file>",
+          "long": "--from",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "import an existing .srt, .vtt, or .json transcript instead of running STT"
+        },
+        {
+          "flags": "--name <name>",
+          "long": "--name",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output transcript name (default: slug of input file name)"
+        },
+        {
+          "flags": "--normalize",
+          "long": "--normalize",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "apply loudness normalization before transcription (useful for low-gain mics)"
+        },
+        {
+          "flags": "--keyterms <list>",
+          "long": "--keyterms",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "comma-separated prompt/keyterms hint for the STT provider"
+        },
+        {
+          "flags": "--out <path>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "custom output path inside the project (writes .json and .md)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan transcribe [options] <input>",
+        "",
+        "Transcribe audio/video (or import .srt/.vtt/.json) into canonical .bayaan/transcripts/<name>.json + .md",
+        "",
+        "Arguments:",
+        "  input              audio or video file (or placeholder path when using --from)",
+        "",
+        "Options:",
+        "  --provider <name>  STT provider: auto, local, sarvam, deepgram, groq, openai, custom, off",
+        "  --from <file>      import an existing .srt, .vtt, or .json transcript instead of running STT",
+        "  --name <name>      output transcript name (default: slug of input file name)",
+        "  --normalize        apply loudness normalization before transcription (useful for low-gain mics)",
+        "  --keyterms <list>  comma-separated prompt/keyterms hint for the STT provider",
+        "  --out <path>       custom output path inside the project (writes .json and .md)",
+        "  -h, --help         display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "skipped": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "json": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "markdown": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "segments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "skipped",
+          "provider",
+          "source",
+          "json",
+          "markdown",
+          "segments"
         ],
         "additionalProperties": false
       }
@@ -2784,6 +3030,27 @@
                   "path",
                   "status",
                   "added"
+                ],
+                "additionalProperties": false
+              },
+              "envExample": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "created",
+                      "updated",
+                      "unchanged"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "status"
                 ],
                 "additionalProperties": false
               },

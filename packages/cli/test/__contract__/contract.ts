@@ -12,6 +12,7 @@ import { newResultSchema } from '../../src/commands/new.js';
 import { patchResultSchema } from '../../src/commands/patch.js';
 import { remuxAudioResultSchema } from '../../src/commands/remux-audio.js';
 import { startResultSchema } from '../../src/commands/start.js';
+import { transcribeResultSchema } from '../../src/commands/transcribe.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
 import { zoomResultSchema } from '../../src/commands/zoom.js';
 import { checkResultSchema, diffResultSchema } from '../../src/diff/schemas.js';
@@ -29,6 +30,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
   audit: auditResultSchema,
+  transcribe: transcribeResultSchema,
   'render-range': renderRangeResultSchema,
   diff: diffResultSchema,
   check: checkResultSchema,
