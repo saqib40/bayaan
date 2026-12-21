@@ -70,6 +70,8 @@
     "                                 step",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
+    "  audit [dir]                    Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
+    "                                 Remotion version drift",
     "  render-range [options]         Render only the frames of a Remotion composition needed to sample one time range",
     "  diff [options]                 Compare one time range of the render against the reference: side-by-side grids,",
     "                                 metrics.json and report.md",
@@ -246,6 +248,37 @@
                   "string",
                   "null"
                 ]
+              },
+              "mismatches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "pkg": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "location": {
+                      "type": "string",
+                      "enum": [
+                        "package.json",
+                        "node_modules"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "pkg",
+                    "version",
+                    "expected",
+                    "location"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -3245,6 +3278,175 @@
           "frameCountMatch",
           "elapsedMs",
           "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "audit",
+      "description": "Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and Remotion version drift",
+      "arguments": [
+        {
+          "name": "dir",
+          "description": "Remotion project directory (default: current directory)",
+          "required": false,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [],
+      "help": [
+        "Usage: bayaan audit [options] [dir]",
+        "",
+        "Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and Remotion version drift",
+        "",
+        "Arguments:",
+        "  dir         Remotion project directory (default: current directory)",
+        "",
+        "Options:",
+        "  -h, --help  display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "project": {
+            "type": "string"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "scannedUsages": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "remotionVersions": {
+            "type": "object",
+            "properties": {
+              "baseVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mismatches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "pkg": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "location": {
+                      "type": "string",
+                      "enum": [
+                        "package.json",
+                        "node_modules"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "pkg",
+                    "version",
+                    "expected",
+                    "location"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "baseVersion",
+              "mismatches"
+            ],
+            "additionalProperties": false
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "warning"
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "asset-missing",
+                    "eof-overflow",
+                    "audio-truncated",
+                    "duplicate-clip",
+                    "audio-overlap",
+                    "remotion-version-mismatch"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "asset": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "errors": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "errors",
+              "warnings"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ok",
+          "project",
+          "fps",
+          "scannedUsages",
+          "remotionVersions",
+          "findings",
+          "summary"
         ],
         "additionalProperties": false
       }

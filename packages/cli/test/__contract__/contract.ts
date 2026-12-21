@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createProgram } from '../../src/cli.js';
 import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
+import { auditResultSchema } from '../../src/commands/audit.js';
 import { compareResultSchema } from '../../src/commands/compare.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
 import { initResultSchema } from '../../src/commands/init.js';
@@ -27,6 +28,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   start: startResultSchema,
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
+  audit: auditResultSchema,
   'render-range': renderRangeResultSchema,
   diff: diffResultSchema,
   check: checkResultSchema,

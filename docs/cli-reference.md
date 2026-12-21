@@ -332,6 +332,19 @@ bayaan patch --video <file> --frames <start-end> --out <file> [--keep-audio] [--
 - Supports start (`0-N`), interior (`A-B`), and tail (`N-EOF`) ranges and verifies resolution, fps, and exact output frame count.
 - `--json`: `{ ok, video, out, frames, keepAudio, duration, frameCount, inputFrameCount, frameCountMatch, elapsedMs, warnings }`.
 
+## `bayaan audit`
+
+Pre-render audit of a Remotion project for missing media assets, EOF overflows, truncated audio, duplicate clips,
+overlapping unmuted source audio windows, and `@remotion/*` dependency version mismatches.
+
+```text
+bayaan audit [dir]
+```
+
+- Exits `0` when no errors are found (`warning` items such as duplicate clips or truncated audio still print);
+  exits `1` when errors are found so it can gate renders/CI.
+- `--json`: `{ ok, project, fps, scannedUsages, remotionVersions, findings, summary }`.
+
 ## `bayaan render-range`
 
 Render only the frames of a Remotion composition needed to sample one time range.

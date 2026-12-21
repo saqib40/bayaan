@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { runAnalyze } from './commands/analyze.js';
+import { runAudit } from './commands/audit.js';
 import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
 import { runCompare } from './commands/compare.js';
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
@@ -208,6 +209,14 @@ export function createProgram(): Command {
     .option('--composition <id>', 'composition id when the project registers several')
     .action(async (options: PatchOptions, command: Command) => {
       process.exitCode = await runPatch(options, outputFor(command));
+    });
+
+  program
+    .command('audit')
+    .description('Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and Remotion version drift')
+    .argument('[dir]', 'Remotion project directory (default: current directory)')
+    .action(async (dir: string | undefined, _options: unknown, command: Command) => {
+      process.exitCode = await runAudit(dir, outputFor(command));
     });
 
   program

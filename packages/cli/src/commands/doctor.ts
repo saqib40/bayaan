@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
+import { checkRemotionVersions, versionMismatchSchema } from '../audit/remotion-versions.js';
 import { ExitCode, type ExitCodeValue } from '../errors.js';
 import {
   OPTIONAL_FILTERS,
@@ -32,7 +33,11 @@ export const doctorReportSchema = z.object({
     required: z.record(z.string(), z.boolean()),
     optional: z.record(z.string(), z.boolean()),
   }),
-  remotion: z.object({ found: z.boolean(), version: z.string().nullable() }),
+  remotion: z.object({
+    found: z.boolean(),
+    version: z.string().nullable(),
+    mismatches: z.array(versionMismatchSchema).optional(),
+  }),
 });
 
 export type DoctorReport = z.infer<typeof doctorReportSchema>;
@@ -87,13 +92,18 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
   const filters = { required: pick(REQUIRED_FILTERS), optional: pick(OPTIONAL_FILTERS) };
   const filtersOk = Object.values(filters.required).every(Boolean);
 
+  const remotionInfo = findRemotion(deps.cwd);
+  const versionCheck = checkRemotionVersions(deps.cwd);
   return doctorReportSchema.parse({
     ok: node.ok && ffmpeg.ok && ffprobe.ok && filtersOk,
     node,
     ffmpeg,
     ffprobe,
     filters,
-    remotion: findRemotion(deps.cwd),
+    remotion: {
+      ...remotionInfo,
+      mismatches: versionCheck.mismatches,
+    },
   });
 }
 
@@ -152,6 +162,11 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
       ? `[ok ] remotion ${report.remotion.version ?? ''} found in project`.replace('  ', ' ')
       : '[-- ] remotion not found in this project (needed later for `bayaan new` / `render-range`)',
   );
+  for (const mismatch of report.remotion.mismatches ?? []) {
+    output.error(
+      `warning: ${mismatch.pkg} (${mismatch.version} in ${mismatch.location}) does not match remotion ${mismatch.expected}.`,
+    );
+  }
   output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
   return exitCodeFor(report);
 }

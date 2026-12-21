@@ -145,6 +145,17 @@ export {
 } from './media/contact-sheet.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
+  auditProject,
+  runAudit,
+  auditFindingSchema,
+  auditResultSchema,
+  type AuditFinding,
+  type AuditResult,
+  type AuditDeps,
+} from './commands/audit.js';
+export { checkRemotionVersions, remotionVersionCheckSchema, versionMismatchSchema, type RemotionVersionCheck, type VersionMismatch } from './audit/remotion-versions.js';
+export { detectProjectFps, evalSimpleNumericExpr, scanProjectMedia, scanTsxMediaUsages, type MediaTag, type MediaUsage } from './audit/tsx-scan.js';
+export {
   remuxAudio,
   runRemuxAudio,
   remuxAudioResultSchema,
