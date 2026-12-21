@@ -179,14 +179,18 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     const badgeTexts = Array.from({ length: frameCount }, (_, index) =>
       formatZoomBadgeTimestamp(zoomFrameTimestamp(range, index)),
     );
-    await annotateSheetWithBitmapLabels(
-      tools,
-      motionSheet,
-      { cols: sheetLayout.cols, rows: sheetLayout.rows, padding: 2, margin: 0 },
-      badgeTexts,
-    );
-    labels = true;
-    labelMethod = 'bitmap';
+    try {
+      await annotateSheetWithBitmapLabels(
+        tools,
+        motionSheet,
+        { cols: sheetLayout.cols, rows: sheetLayout.rows, padding: 2, margin: 0 },
+        badgeTexts,
+      );
+      labels = true;
+      labelMethod = 'bitmap';
+    } catch (error) {
+      output.debug(`Bitmap timestamp labels unavailable (${(error as Error).message.split('\n')[0]}); leaving sheet unlabelled.`);
+    }
   }
 
   const diffStrip = path.join(outDir, 'diff-strip.jpg');
