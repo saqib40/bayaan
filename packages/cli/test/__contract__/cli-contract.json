@@ -75,7 +75,7 @@
     "                                 step",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
-    "  audit [dir]                    Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
+    "  audit [options] [dir]          Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
     "                                 Remotion version drift",
     "  render-range [options]         Render only the frames of a Remotion composition needed to sample one time range",
     "  diff [options]                 Compare one time range of the render against the reference: side-by-side grids,",
@@ -3933,17 +3933,44 @@
           "choices": null
         }
       ],
-      "options": [],
+      "options": [
+        {
+          "flags": "--check-captions <render>",
+          "long": "--check-captions",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "transcribe rendered MP4 via configured STT and verify src/lyrics.ts cues"
+        },
+        {
+          "flags": "--provider <name>",
+          "long": "--provider",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "STT provider override for --check-captions"
+        }
+      ],
       "help": [
         "Usage: bayaan audit [options] [dir]",
         "",
         "Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and Remotion version drift",
         "",
         "Arguments:",
-        "  dir         Remotion project directory (default: current directory)",
+        "  dir                        Remotion project directory (default: current directory)",
         "",
         "Options:",
-        "  -h, --help  display help for command"
+        "  --check-captions <render>  transcribe rendered MP4 via configured STT and verify src/lyrics.ts cues",
+        "  --provider <name>          STT provider override for --check-captions",
+        "  -h, --help                 display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4030,7 +4057,9 @@
                     "audio-truncated",
                     "duplicate-clip",
                     "audio-overlap",
-                    "remotion-version-mismatch"
+                    "remotion-version-mismatch",
+                    "caption-mismatch",
+                    "caption-clipped"
                   ]
                 },
                 "message": {

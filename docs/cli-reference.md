@@ -379,11 +379,13 @@ Pre-render audit of a Remotion project for missing media assets, EOF overflows, 
 overlapping unmuted source audio windows, and `@remotion/*` dependency version mismatches.
 
 ```text
-bayaan audit [dir]
+bayaan audit [dir] [--check-captions <render>] [--provider <name>]
 ```
 
-- Exits `0` when no errors are found (`warning` items such as duplicate clips or truncated audio still print);
+- Exits `0` when no errors are found (`warning` items such as duplicate clips, truncated audio, or caption mismatches still print);
   exits `1` when errors are found so it can gate renders/CI.
+- `--check-captions <render>` transcribes `<render>` with the configured STT provider and compares `src/lyrics.ts`
+  cues for word mismatches or clipped trailing words (skips cleanly with a warning when STT is not configured).
 - `--json`: `{ ok, project, fps, scannedUsages, remotionVersions, findings, summary }`.
 
 ## `bayaan render-range`

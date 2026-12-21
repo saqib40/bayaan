@@ -253,8 +253,10 @@ export function createProgram(): Command {
     .command('audit')
     .description('Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and Remotion version drift')
     .argument('[dir]', 'Remotion project directory (default: current directory)')
-    .action(async (dir: string | undefined, _options: unknown, command: Command) => {
-      process.exitCode = await runAudit(dir, outputFor(command));
+    .option('--check-captions <render>', 'transcribe rendered MP4 via configured STT and verify src/lyrics.ts cues')
+    .option('--provider <name>', 'STT provider override for --check-captions')
+    .action(async (dir: string | undefined, options: { checkCaptions?: string; provider?: string }, command: Command) => {
+      process.exitCode = await runAudit(dir, outputFor(command), {}, options);
     });
 
   program

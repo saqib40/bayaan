@@ -6,9 +6,12 @@ import {
   auditProject,
   checkRemotionVersions,
   collectDoctorReport,
+  compareCaptionsToTranscript,
   exec,
+  parseLyricsModuleCues,
   resolveFfmpeg,
   scanTsxMediaUsages,
+  wordOverlapSimilarity,
 } from '../src/index.js';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,5 +110,51 @@ describe('bayaan audit and Remotion version drift (#19)', () => {
     expect(codes.has('duplicate-clip')).toBe(true);
     expect(codes.has('audio-overlap')).toBe(true);
     expect(codes.has('asset-missing')).toBe(true);
+  }, 30_000);
+
+  it('compares src/lyrics.ts cues against rendered MP4 transcripts via --check-captions (#23)', async () => {
+    const lyricsSrc = [
+      'export const lyrics = [',
+      '  {index: 0, start: 0.2, end: 1.5, from: 5, durationInFrames: 33, text: "on Captain Clark\'s face"},',
+      '  {index: 1, start: 1.6, end: 2.8, from: 40, durationInFrames: 30, text: "watch the red door now"},',
+      '  {index: 2, start: 2.9, end: 3.9, from: 72, durationInFrames: 25, text: "welcome back everyone"},',
+      '];',
+    ].join('\n');
+    const cues = parseLyricsModuleCues(lyricsSrc);
+    expect(cues).toHaveLength(3);
+    expect(wordOverlapSimilarity('welcome back everyone', 'welcome back everyone')).toBe(1);
+
+    const compared = compareCaptionsToTranscript(cues, {
+      source: 'render.mp4',
+      provider: 'test',
+      offsetS: 0,
+      language: 'en',
+      segments: [
+        { start: 0.2, end: 1.4, text: 'and capture', words: [] },
+        { start: 1.6, end: 2.7, text: 'watch the red door', words: [] },
+        { start: 2.9, end: 3.8, text: 'welcome back everyone', words: [] },
+      ],
+    });
+    expect(compared.map((c) => c.status)).toEqual(['mismatch', 'clipped', 'ok']);
+
+    const proj = path.join(workDir, 'caption-proj');
+    mkdirSync(path.join(proj, 'src'), { recursive: true });
+    writeFileSync(path.join(proj, 'src', 'lyrics.ts'), lyricsSrc);
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          transcript: 'and capture',
+          language_code: 'en-US',
+          timestamps: { words: ['and', 'capture'], start_time_seconds: [0.2, 0.7], end_time_seconds: [0.6, 1.3] },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const res = await auditProject(
+      proj,
+      { env: { SARVAM_API_KEY: 'test-key' }, fetchFn: mockFetch as unknown as typeof fetch },
+      { checkCaptions: longAudio, provider: 'sarvam' },
+    );
+    expect(res.findings.some((f) => f.code === 'caption-mismatch')).toBe(true);
   }, 30_000);
 });

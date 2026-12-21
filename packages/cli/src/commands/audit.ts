@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { compareCaptionsToTranscript, loadProjectCaptionCues } from '../audit/caption-check.js';
 import { checkRemotionVersions, remotionVersionCheckSchema } from '../audit/remotion-versions.js';
 import { scanProjectMedia, type MediaUsage } from '../audit/tsx-scan.js';
 import { ExitCode, type ExitCodeValue } from '../errors.js';
@@ -8,10 +9,21 @@ import { resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
 import { roundSeconds } from '../media/time.js';
 import type { Output } from '../output.js';
+import { transcriptSchema } from '../stt/transcript.js';
+import { transcribeMedia } from './transcribe.js';
 
 export const auditFindingSchema = z.object({
   severity: z.enum(['error', 'warning']),
-  code: z.enum(['asset-missing', 'eof-overflow', 'audio-truncated', 'duplicate-clip', 'audio-overlap', 'remotion-version-mismatch']),
+  code: z.enum([
+    'asset-missing',
+    'eof-overflow',
+    'audio-truncated',
+    'duplicate-clip',
+    'audio-overlap',
+    'remotion-version-mismatch',
+    'caption-mismatch',
+    'caption-clipped',
+  ]),
   message: z.string(),
   file: z.string().optional(),
   line: z.number().int().optional(),
@@ -31,10 +43,17 @@ export const auditResultSchema = z.object({
 export type AuditFinding = z.infer<typeof auditFindingSchema>;
 export type AuditResult = z.infer<typeof auditResultSchema>;
 
+export interface AuditOptions {
+  checkCaptions?: string;
+  provider?: string;
+}
+
 export interface AuditDeps {
   cwd: string;
   exec: ExecFn;
   resolve: Partial<ResolveDeps>;
+  env?: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
 }
 
 const VIDEO_EXT = /\.(mp4|mov|mkv|webm|m4v|avi)$/i;
@@ -66,7 +85,11 @@ async function probeDuration(ffprobe: string, exec: ExecFn, file: string): Promi
  * - Duplicate video clip reuse across distinct `<Sequence>` blocks
  * - Overlapping unmuted source-audio windows across nearby/simultaneous sequences
  */
-export async function auditProject(dir = '.', overrides: Partial<AuditDeps> = {}): Promise<AuditResult> {
+export async function auditProject(
+  dir = '.',
+  overrides: Partial<AuditDeps> = {},
+  options: AuditOptions = {},
+): Promise<AuditResult> {
   const deps: AuditDeps = { cwd: process.cwd(), exec: createExec(), resolve: {}, ...overrides };
   const projectDir = path.resolve(deps.cwd, dir);
   const findings: AuditFinding[] = [];
@@ -199,6 +222,54 @@ export async function auditProject(dir = '.', overrides: Partial<AuditDeps> = {}
     }
   }
 
+  if (options.checkCaptions !== undefined) {
+    const cues = loadProjectCaptionCues(projectDir);
+    if (cues.length === 0) {
+      findings.push({
+        severity: 'warning',
+        code: 'caption-mismatch',
+        file: 'src/lyrics.ts',
+        message: 'No caption cues found in src/lyrics.ts; skip --check-captions or scaffold with `bayaan new --srt`.',
+      });
+    } else {
+      const txRes = await transcribeMedia(
+        path.resolve(deps.cwd, options.checkCaptions),
+        { provider: options.provider, name: 'audit-render-captions' },
+        { cwd: projectDir, exec: deps.exec, resolve: deps.resolve, env: deps.env, fetchFn: deps.fetchFn },
+      );
+      if (txRes.skipped || !txRes.json) {
+        findings.push({
+          severity: 'warning',
+          code: 'caption-mismatch',
+          message: txRes.message ?? 'STT not configured; skipped --check-captions.',
+        });
+      } else {
+        const transcript = transcriptSchema.parse(JSON.parse(readFileSync(path.join(projectDir, txRes.json), 'utf8')));
+        for (const cmp of compareCaptionsToTranscript(cues, transcript)) {
+          if (cmp.status === 'mismatch') {
+            findings.push({
+              severity: 'warning',
+              code: 'caption-mismatch',
+              file: 'src/lyrics.ts',
+              message:
+                `Caption mismatch at ${cmp.start.toFixed(2)}–${cmp.end.toFixed(2)}s (sim ${cmp.similarity}): ` +
+                `expected "${cmp.expected}", heard "${cmp.heard || '(silence)'}".`,
+            });
+          } else if (cmp.status === 'clipped') {
+            findings.push({
+              severity: 'warning',
+              code: 'caption-clipped',
+              file: 'src/lyrics.ts',
+              message:
+                `Possible clipped trailing word at ${cmp.start.toFixed(2)}–${cmp.end.toFixed(2)}s: ` +
+                `expected "${cmp.expected}", heard "${cmp.heard}".`,
+            });
+          }
+        }
+      }
+    }
+  }
+
   const errors = findings.filter((f) => f.severity === 'error').length;
   const warnings = findings.filter((f) => f.severity === 'warning').length;
   return auditResultSchema.parse({
@@ -212,8 +283,13 @@ export async function auditProject(dir = '.', overrides: Partial<AuditDeps> = {}
   });
 }
 
-export async function runAudit(dir: string | undefined, output: Output, overrides: Partial<AuditDeps> = {}): Promise<ExitCodeValue> {
-  const result = await auditProject(dir ?? '.', overrides);
+export async function runAudit(
+  dir: string | undefined,
+  output: Output,
+  overrides: Partial<AuditDeps> = {},
+  options: AuditOptions = {},
+): Promise<ExitCodeValue> {
+  const result = await auditProject(dir ?? '.', overrides, options);
   output.result(result);
   output.info(
     `Audit (${result.scannedUsages} media ref${result.scannedUsages === 1 ? '' : 's'} @ ${result.fps} fps): ` +

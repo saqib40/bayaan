@@ -217,11 +217,20 @@ export {
   type TranscriptSegment,
 } from './stt/transcript.js';
 export {
+  compareCaptionsToTranscript,
+  loadProjectCaptionCues,
+  parseLyricsModuleCues,
+  wordOverlapSimilarity,
+  type CaptionComparison,
+  type CaptionCueRef,
+} from './audit/caption-check.js';
+export {
   auditProject,
   runAudit,
   auditFindingSchema,
   auditResultSchema,
   type AuditFinding,
+  type AuditOptions,
   type AuditResult,
   type AuditDeps,
 } from './commands/audit.js';
