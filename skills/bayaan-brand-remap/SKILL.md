@@ -37,6 +37,15 @@ Use `references/brief-template.md` as the skeleton.
 - Do not invent facts, numbers, claims, URLs, testimonials or assets. Use a clearly marked placeholder
   (`[TBD: ...]`) and list it under open items.
 - Every product claim must trace to a source the user gave you; put it in the accuracy guardrails.
+- **Typography container fidelity:** never invent cards, pills, borders, status dots, blur panels, monospace
+  index labels (`01/05`), or rainbow per-item accents that are absent in the analyzed reference. Match the
+  reference's container treatment (`none / naked`, `pill`, `card`, `stroke`, `shadow`) and color restraint.
+  - *SaaS / product commercial:* match clean geometric UI frames, cards, or subtle dividers only where the
+    reference uses them.
+  - *Creator / YouTube / gaming longform:* when the reference places naked white text directly over footage,
+    keep it naked (drop shadow or stroke only) — e.g., unboxed lowercase `pov:` tags, unboxed subtitles,
+    naked tabular timers, and full-bleed floating rule text. Watch out for cliché trailer end-cards (fading
+    to black with a single lowercase word ending in a period) unless the reference actually does that.
 - Never reuse the reference's copy, logo, footage, characters or music. Similar rhythm is fine; similar
   words are not.
 - No third-party logos unless the user confirms the right to use them; set names as text instead.

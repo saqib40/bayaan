@@ -23,13 +23,14 @@ Two or three sentences: genre (kinetic type, product montage, footage edit), ene
 
 ## 4. Typography
 
-| Role | Look (describe, do not name the reference's brand) | Size (% of height) | Case / tracking | Seen at |
-|---|---|---|---|---|
-| Hero | | | | |
-| Supporting | | | | |
-| Caption / small | | | | |
+| Role | Look (describe, do not name the reference's brand) | Size (% of height) | Case / tracking | Container (`none / naked`, `pill`, `card`, `blur`, `border`) | Legibility (`stroke`, `shadow`, `none`) | Font class & color count | Seen at |
+|---|---|---|---|---|---|---|---|
+| Hero | | | | | | | |
+| Supporting | | | | | | | |
+| Caption / small | | | | | | | |
 
 Text behaviour: words per screen, line breaks, emphasis treatment (colour, scale, weight).
+Container fidelity: explicitly record whether text sits naked directly on footage (`none`) vs. inside a pill, card, border, or blur panel, and note whether labels use geometric sans vs. monospace.
 
 ## 5. Colour
 
