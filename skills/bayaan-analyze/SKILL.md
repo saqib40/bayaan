@@ -25,6 +25,7 @@ Read them critically:
 - A run of cuts close together inside a continuous zoom or pan can be false cuts; zoom to confirm.
 - Compare cut times with beat times: note which cuts land on beats (within ~1 frame) and which do not.
 - Palette weights are screen area, not importance: a small accent colour with low weight may be the brand colour.
+- For speech-heavy or multi-hour footage, run `bayaan transcribe <video>` to search dialogue and locate exact spoken timestamps (keep native audio listening for short 5–30 s clips when checking tone, laughter, delivery, or music feel).
 
 ## When to zoom
 

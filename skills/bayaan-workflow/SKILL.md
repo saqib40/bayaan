@@ -36,6 +36,13 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 | 8 | Checkpoint | Commit the 1:1 recreation | Clean commit, no reference media staged |
 | 9 | Improvise | Apply the brief's creative changes on top of the checkpoint | Brief deliverables met |
 
+### Multi-POV, fast-iteration & QA commands
+
+- **Raw multi-track prep:** `bayaan tracks <files...>` profiles silent/duplicate/distinct audio streams; `bayaan sync --master <file> <targets...>` computes offsets onto the master clock; `bayaan inspect <video> --fast-seek --step 120` scans multi-hour footage quickly.
+- **Audio & transcripts:** `bayaan transcribe <input>` extracts compact searchable `.json`/`.md` transcripts (use transcripts for long-file search, exact timestamps, sync anchors, and caption QA; use native audio reading only on short 5–30 s clips for tone, delivery, and music feel).
+- **Multi-ref benchmarking:** `bayaan compare` summarizes cuts, avg shot length, BPM, silences, and palette across analyzed references; `bayaan new <dir> --blank` skips copying reference media for original edits.
+- **Pre-render gate & fast polish:** run `bayaan audit` before full renders to catch missing assets, EOF overflows, duplicate clips, overlapping unmuted audio, and Remotion version drift. Use `bayaan remux-audio` for audio-only tweaks and `bayaan patch` for single frame-range edits.
+
 ### Choosing analyze fps
 
 - `--fps 4` (default): overview for most ads; enough to read layout, type and scene content.
@@ -87,7 +94,7 @@ and `.env` files out of the checkpoint even when `.gitignore` is incomplete.
 ## Improvising (phase 9)
 
 - Branch from the checkpoint. Apply the brief: brand copy, assets, music, extra scenes, cutdowns.
-- Use `bayaan inspect <video> --fps 1` to generate a visual contact sheet of candidate footage or rendered Phase 9 videos and inspect `motion.deadRanges`, `motion.activeRange`, `edgeSeams` (baked borders/seams), and cut-to-audio sync without hand-rolling `ffmpeg` commands.
+- Use `bayaan inspect <video> --fps 1` to generate a visual contact sheet of candidate footage or rendered Phase 9 videos and inspect `motion.deadRanges`, `motion.activeRange`, `edgeSeams` (baked borders/seams), audio loudness (`ebur128`), and cut-to-audio sync without hand-rolling `ffmpeg` commands.
 - Check source clip duration >= `sceneDuration / playbackRate` before trimming `<OffthreadVideo>` so shots do not freeze past EOF.
 - While the timeline stays 1:1 you can keep running `bayaan check` to catch accidental timing drift. Once
   you change timing on purpose, `check` no longer applies to those ranges (v1 diffs are 1:1 only).
