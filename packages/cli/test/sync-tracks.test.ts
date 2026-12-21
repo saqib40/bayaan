@@ -57,7 +57,7 @@ beforeAll(async () => {
       '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=10:d=2',
       '-f', 'lavfi', '-i', 'aevalsrc=0.7*sin(2*PI*440*t)*gt(sin(2*PI*3*t)\\,0.3):s=8000:d=2',
       '-f', 'lavfi', '-i', 'aevalsrc=0.7*sin(2*PI*440*t)*gt(sin(2*PI*3*t)\\,0.3):s=8000:d=2',
-      '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono:d=2',
+      '-f', 'lavfi', '-i', 'aevalsrc=0:s=8000:d=2',
       '-map', '0:v', '-map', '1:a', '-map', '2:a', '-map', '3:a',
       '-c:v', 'mpeg4', '-c:a', 'pcm_s16le',
       multiTrackMkv,
