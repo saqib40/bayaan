@@ -139,7 +139,13 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
     output.info(`[${mark(ok)}] filter ${name} (required)`);
   }
   for (const [name, ok] of Object.entries(report.filters.optional)) {
-    output.info(`[${ok ? 'ok ' : '-- '}] filter ${name} (optional)`);
+    const note =
+      name === 'drawtext' && !ok
+        ? process.platform === 'darwin'
+          ? ' (optional — fallback bitmap labels active; install `ffmpeg-full` for native drawtext)'
+          : ' (optional — fallback bitmap labels active)'
+        : ' (optional)';
+    output.info(`[${ok ? 'ok ' : '-- '}] filter ${name}${note}`);
   }
   output.info(
     report.remotion.found

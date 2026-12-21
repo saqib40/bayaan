@@ -116,6 +116,15 @@ export {
   type MotionSample,
   type TimeSpan,
 } from './analysis/inspect-qa.js';
+export {
+  annotateSheetWithBitmapLabels,
+  formatBadgeTimestamp,
+  formatZoomBadgeTimestamp,
+  stampLabelBadges,
+  tileBadgeOrigin,
+  type GridGeometry,
+  type TileLabelBadge,
+} from './media/bitmap-labels.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
   startProject,

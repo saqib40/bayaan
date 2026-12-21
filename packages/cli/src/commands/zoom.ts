@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { listFilters, resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
+import { annotateSheetWithBitmapLabels, formatZoomBadgeTimestamp } from '../media/bitmap-labels.js';
 import { gridPosition } from '../media/contact-sheet.js';
 import { escapeImagePattern, runFfmpeg, type MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
@@ -34,6 +35,7 @@ export const zoomMetaSchema = z.object({
   fps: z.number(),
   frameCount: z.number().int(),
   labels: z.boolean(),
+  labelMethod: z.enum(['drawtext', 'bitmap', 'none']).optional(),
   diffStripGain: z.number(),
   grid: zoomGridSchema.optional(),
   frames: z.array(
@@ -59,6 +61,7 @@ export const zoomResultSchema = z.object({
   frameCount: z.number().int(),
   expectedFrameCount: z.number().int(),
   labels: z.boolean(),
+  labelMethod: z.enum(['drawtext', 'bitmap', 'none']).optional(),
   grid: zoomGridSchema.optional(),
   files: z.object({ frames: z.string(), motionSheet: z.string(), diffStrip: z.string(), meta: z.string() }),
   peak: peakSchema.nullable(),
@@ -159,17 +162,32 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
       'rendering the motion sheet',
     );
   let labels = false;
+  let labelMethod: 'drawtext' | 'bitmap' | 'none' = 'none';
   if ((await listFilters(ffmpeg.path, exec)).has('drawtext')) {
     try {
       await renderSheet(range.from);
       labels = true;
+      labelMethod = 'drawtext';
     } catch (error) {
-      output.debug(`Timestamp labels unavailable (${(error as Error).message.split('\n')[0]}); retrying without labels.`);
+      output.debug(`Timestamp labels unavailable (${(error as Error).message.split('\n')[0]}); retrying with bitmap fallback.`);
     }
   } else {
-    output.debug('ffmpeg has no drawtext filter; motion sheet is rendered without timestamp labels.');
+    output.debug('ffmpeg has no drawtext filter; using pure-JS bitmap timestamp label fallback.');
   }
-  if (!labels) await renderSheet(null);
+  if (!labels) {
+    await renderSheet(null);
+    const badgeTexts = Array.from({ length: frameCount }, (_, index) =>
+      formatZoomBadgeTimestamp(zoomFrameTimestamp(range, index)),
+    );
+    await annotateSheetWithBitmapLabels(
+      tools,
+      motionSheet,
+      { cols: sheetLayout.cols, rows: sheetLayout.rows, padding: 2, margin: 0 },
+      badgeTexts,
+    );
+    labels = true;
+    labelMethod = 'bitmap';
+  }
 
   const diffStrip = path.join(outDir, 'diff-strip.jpg');
   const diffGrid = zoomGrid(frameCount - 1);
@@ -210,6 +228,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     fps: range.fps,
     frameCount,
     labels,
+    labelMethod,
     diffStripGain: DIFF_STRIP_GAIN,
     grid,
     frames,
@@ -226,6 +245,7 @@ export async function zoom(video: string, options: ZoomOptions, output: Output, 
     frameCount,
     expectedFrameCount: expectedFrames,
     labels,
+    labelMethod,
     grid,
     files: { frames: framesDir, motionSheet, diffStrip, meta: metaPath },
     peak,
@@ -247,10 +267,13 @@ export async function runZoom(
     `Zoomed ${formatZoomSeconds(result.range.from)}–${formatZoomSeconds(result.range.to)}s @ ${result.fps} fps → ${result.frameCount} frames`,
   );
   output.info(`  frames:       ${show(result.files.frames)}/`);
-  output.info(
-    `  motion sheet: ${show(result.files.motionSheet)}` +
-      (result.labels ? '' : ' (no timestamp labels: drawtext unavailable; see meta.json grid rows/cols)'),
-  );
+  const labelNote =
+    result.labelMethod === 'bitmap'
+      ? ' (bitmap timestamp labels: drawtext unavailable)'
+      : result.labels
+        ? ''
+        : ' (no timestamp labels: see meta.json grid rows/cols)';
+  output.info(`  motion sheet: ${show(result.files.motionSheet)}${labelNote}`);
   output.info(`  diff strip:   ${show(result.files.diffStrip)}`);
   output.info(`  meta:         ${show(result.files.meta)}`);
   if (result.peak) {

@@ -69,7 +69,8 @@ bayaan doctor
 No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
 source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`),
 and whether Remotion is installed in the current directory (only needed later, for `new` projects and
-`render-range`).
+`render-range`). Reports optional `drawtext` availability (when absent, `zoom` and `inspect` fall back to
+built-in bitmap timestamp badges).
 
 - Writes: nothing.
 - `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion }`.
@@ -169,13 +170,13 @@ Writes to the output directory:
 | File | Contents |
 |---|---|
 | `frames/SSSSS.mmm.jpg` | Timestamp-named frames (`00012.033.jpg` = 12.033 s) |
-| `motion-sheet.jpg` | Contact sheet of the range, labelled with timestamps when ffmpeg has `drawtext` |
+| `motion-sheet.jpg` | Contact sheet of the range, labelled with timestamps (native `drawtext`, or pure-JS bitmap badge fallback) |
 | `diff-strip.jpg` | Frame-difference strip: bright = motion between consecutive frames |
 | `meta.json` | Range, fps, tile `grid` (`cols`, `rows`, `thumbWidth`), frame list (with 1-based `row`, `col`), and per-frame motion `energy` |
 
 - A range past the end of the video is an error; a range that extracts many frames prints a warning on stderr.
   Keep ranges short (0.5 to 3 s).
-- `--json`: `{ ok, video, outDir, range, fps, frameCount, expectedFrameCount, labels, grid, files, peak, warnings }`.
+- `--json`: `{ ok, video, outDir, range, fps, frameCount, expectedFrameCount, labels, labelMethod, grid, files, peak, warnings }`.
 - Exit: `0`; `1` for an invalid range; `2` without ffmpeg/ffprobe.
 
 ```bash

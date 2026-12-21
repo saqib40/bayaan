@@ -20,6 +20,7 @@ import { detectScenes } from '../analysis/scenes.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
+import { annotateSheetWithBitmapLabels, formatBadgeTimestamp } from '../media/bitmap-labels.js';
 import { buildContactSheet, gridPosition } from '../media/contact-sheet.js';
 import { probeMedia } from '../media/probe.js';
 import { roundSeconds } from '../media/time.js';
@@ -236,6 +237,13 @@ export async function inspectVideo(
       timestamp: roundSeconds(Math.min(to, parsedFrom + index / layout.fps)),
     };
   });
+
+  await annotateSheetWithBitmapLabels(
+    tools,
+    outFile,
+    { cols: layout.columns, rows: layout.rows, padding: 4, margin: 4 },
+    tiles.map((tile) => formatBadgeTimestamp(tile.timestamp)),
+  );
 
   const metaFile = `${stemPath}.meta.json`;
   if (!isWithin(deps.cwd, metaFile)) {
