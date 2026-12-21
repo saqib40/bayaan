@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { runAnalyze } from './commands/analyze.js';
 import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
+import { runCompare } from './commands/compare.js';
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
@@ -112,18 +113,47 @@ export function createProgram(): Command {
     });
 
   program
+    .command('compare')
+    .description('Aggregate pacing, cuts, BPM, silences and palette across analyzed references')
+    .argument('[refs...]', 'reference names to compare (default: all under .bayaan/reference/)')
+    .action(async (refs: string[], command: Command) => {
+      process.exitCode = await runCompare(refs, outputFor(command));
+    });
+
+  program
     .command('new')
-    .description('Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference')
+    .description('Scaffold a Remotion project from an analyzed reference or as a blank project')
     .argument('[dir]', 'project directory (default: current directory)')
-    .requiredOption('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
+    .option('--from-ref <name>', 'reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)')
+    .option('--blank', 'scaffold a clean blank Remotion project without copying reference media or scene stubs')
+    .option('--fps <fps>', 'frame rate for --blank projects (default: 60)')
+    .option('--width <px>', 'width in pixels for --blank projects (default: 1920)')
+    .option('--height <px>', 'height in pixels for --blank projects (default: 1080)')
+    .option('--duration <seconds>', 'duration in seconds for --blank projects (default: 60)')
+    .option('--no-ref-audio', 'skip extracting/copying public/audio/reference.* from the reference video')
     .option('--srt <file>', 'optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames')
     .option('--force', 'scaffold into a non-empty directory, backing up existing generated files before overwriting')
     .addHelpText(
       'after',
-      '\nThe reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +
+      '\nWith --from-ref, the reference is read from <dir>/.bayaan/reference/<name>/ if present; otherwise it is copied\n' +
         'there from ./.bayaan/reference/<name>/ so the new project is self-contained.',
     )
-    .action(async (dir: string | undefined, options: { fromRef: string; force?: boolean; srt?: string }, command: Command) => {
+    .action(
+      async (
+        dir: string | undefined,
+        options: {
+          fromRef?: string;
+          blank?: boolean;
+          fps?: string;
+          width?: string;
+          height?: string;
+          duration?: string;
+          refAudio?: boolean;
+          force?: boolean;
+          srt?: string;
+        },
+        command: Command,
+      ) => {
       const output = outputFor(command);
       const exec = createExec();
       process.exitCode = await runNew(output, dir, options, {

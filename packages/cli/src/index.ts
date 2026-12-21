@@ -83,6 +83,15 @@ export {
   type NewResult,
 } from './commands/new.js';
 export {
+  compareEntrySchema,
+  compareReferences,
+  compareResultSchema,
+  formatCompareTable,
+  runCompare,
+  type CompareEntry,
+  type CompareResult,
+} from './commands/compare.js';
+export {
   inspectVideo,
   runInspect,
   inspectResultSchema,

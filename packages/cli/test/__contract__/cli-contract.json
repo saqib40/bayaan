@@ -64,8 +64,8 @@
     "  analyze [options] <video>      Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats,",
     "                                 palette)",
     "  inspect [options] <video>      Render a visual contact sheet + timestamp grid for any local clip or render",
-    "  new [options] [dir]            Scaffold a Remotion project whose timing, size, palette and audio match an analyzed",
-    "                                 reference",
+    "  compare [refs...]              Aggregate pacing, cuts, BPM, silences and palette across analyzed references",
+    "  new [options] [dir]            Scaffold a Remotion project from an analyzed reference or as a blank project",
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
     "                                 step",
     "  render-range [options]         Render only the frames of a Remotion composition needed to sample one time range",
@@ -1672,8 +1672,161 @@
       }
     },
     {
+      "name": "compare",
+      "description": "Aggregate pacing, cuts, BPM, silences and palette across analyzed references",
+      "arguments": [
+        {
+          "name": "refs",
+          "description": "reference names to compare (default: all under .bayaan/reference/)",
+          "required": false,
+          "variadic": true,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [],
+      "help": [
+        "Usage: bayaan compare [options] [refs...]",
+        "",
+        "Aggregate pacing, cuts, BPM, silences and palette across analyzed references",
+        "",
+        "Arguments:",
+        "  refs        reference names to compare (default: all under .bayaan/reference/)",
+        "",
+        "Options:",
+        "  -h, --help  display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "duration": {
+                  "type": "number"
+                },
+                "fps": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cuts": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "first3s": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "first15s": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "first30s": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "first60s": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "first3s",
+                    "first15s",
+                    "first30s",
+                    "first60s"
+                  ],
+                  "additionalProperties": false
+                },
+                "avgShotSeconds": {
+                  "type": "number"
+                },
+                "avgShotFirst60s": {
+                  "type": "number"
+                },
+                "bpm": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "silences": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "palette": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "duration",
+                "fps",
+                "width",
+                "height",
+                "cuts",
+                "avgShotSeconds",
+                "avgShotFirst60s",
+                "bpm",
+                "silences",
+                "palette"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "count",
+          "references",
+          "markdown"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "new",
-      "description": "Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference",
+      "description": "Scaffold a Remotion project from an analyzed reference or as a blank project",
       "arguments": [
         {
           "name": "dir",
@@ -1691,11 +1844,83 @@
           "short": null,
           "value": "required",
           "variadic": false,
-          "mandatory": true,
+          "mandatory": false,
           "negate": false,
           "default": null,
           "choices": null,
           "description": "reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)"
+        },
+        {
+          "flags": "--blank",
+          "long": "--blank",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "scaffold a clean blank Remotion project without copying reference media or scene stubs"
+        },
+        {
+          "flags": "--fps <fps>",
+          "long": "--fps",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "frame rate for --blank projects (default: 60)"
+        },
+        {
+          "flags": "--width <px>",
+          "long": "--width",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "width in pixels for --blank projects (default: 1920)"
+        },
+        {
+          "flags": "--height <px>",
+          "long": "--height",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "height in pixels for --blank projects (default: 1080)"
+        },
+        {
+          "flags": "--duration <seconds>",
+          "long": "--duration",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "duration in seconds for --blank projects (default: 60)"
+        },
+        {
+          "flags": "--no-ref-audio",
+          "long": "--no-ref-audio",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": true,
+          "default": null,
+          "choices": null,
+          "description": "skip extracting/copying public/audio/reference.* from the reference video"
         },
         {
           "flags": "--srt <file>",
@@ -1725,16 +1950,22 @@
       "help": [
         "Usage: bayaan new [options] [dir]",
         "",
-        "Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference",
+        "Scaffold a Remotion project from an analyzed reference or as a blank project",
         "",
         "Arguments:",
-        "  dir                project directory (default: current directory)",
+        "  dir                   project directory (default: current directory)",
         "",
         "Options:",
-        "  --from-ref <name>  reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)",
-        "  --srt <file>       optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames",
-        "  --force            scaffold into a non-empty directory, backing up existing generated files before overwriting",
-        "  -h, --help         display help for command"
+        "  --from-ref <name>     reference analyzed with `bayaan analyze` (.bayaan/reference/<name>)",
+        "  --blank               scaffold a clean blank Remotion project without copying reference media or scene stubs",
+        "  --fps <fps>           frame rate for --blank projects (default: 60)",
+        "  --width <px>          width in pixels for --blank projects (default: 1920)",
+        "  --height <px>         height in pixels for --blank projects (default: 1080)",
+        "  --duration <seconds>  duration in seconds for --blank projects (default: 60)",
+        "  --no-ref-audio        skip extracting/copying public/audio/reference.* from the reference video",
+        "  --srt <file>          optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames",
+        "  --force               scaffold into a non-empty directory, backing up existing generated files before overwriting",
+        "  -h, --help            display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

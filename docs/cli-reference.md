@@ -216,18 +216,41 @@ bayaan inspect out/final.mp4 --fps 1
 bayaan inspect b-roll.mp4 --tiles 24 --columns 6
 ```
 
-## `bayaan new`
+## `bayaan compare`
 
-Scaffold a Remotion project whose timing, size, palette and audio match an analyzed reference.
+Aggregate pacing, cuts, BPM, silences and palette across analyzed references.
 
 ```text
-bayaan new [dir] --from-ref <name> [--srt <file>] [--force]
+bayaan compare [refs...]
+```
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `[refs...]` | all under `.bayaan/reference/` | Reference names to compare |
+
+- Outputs a Markdown table comparing cuts (`0–3 / 0–15 / 0–30 / 0–60s`), average shot duration (`all / 60s`), BPM, silence count, and top palette hexes.
+- `--json`: `{ ok, count, references, markdown }`.
+- Exit: `0`; `1` when no references are found or a named reference is missing.
+
+## `bayaan new`
+
+Scaffold a Remotion project from an analyzed reference or as a blank project.
+
+```text
+bayaan new [dir] (--from-ref <name> | --blank) [--fps <fps>] [--width <px>] [--height <px>] [--duration <seconds>]
+           [--no-ref-audio] [--srt <file>] [--force]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `[dir]` | current directory | Project directory |
 | `--from-ref <name>` | | Reference analyzed with `bayaan analyze` (`.bayaan/reference/<name>`) |
+| `--blank` | | Scaffold a clean blank Remotion project without copying reference media or multiple scene stubs |
+| `--fps <fps>` | `60` | Frame rate for `--blank` projects |
+| `--width <px>` | `1920` | Width in pixels for `--blank` projects |
+| `--height <px>` | `1080` | Height in pixels for `--blank` projects |
+| `--duration <seconds>` | `60` | Duration in seconds for `--blank` projects |
+| `--no-ref-audio` | | Skip extracting/copying `public/audio/reference.*` from the reference video |
 | `--srt <file>` | | Optional `.srt` / `.vtt` subtitle file to generate `src/lyrics.ts` with frame-synced `lyrics` and `vocalPauses` |
 | `--force` | | Scaffold into a non-empty directory; existing generated files are backed up under `.bayaan/backups/<timestamp>/` and an existing `.gitignore` is merged, not replaced |
 

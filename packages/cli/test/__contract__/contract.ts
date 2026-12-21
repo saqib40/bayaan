@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createProgram } from '../../src/cli.js';
 import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
+import { compareResultSchema } from '../../src/commands/compare.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
 import { initResultSchema } from '../../src/commands/init.js';
 import { inspectResultSchema } from '../../src/commands/inspect.js';
@@ -18,6 +19,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   init: initResultSchema,
   zoom: zoomResultSchema,
   analyze: analyzeResultSchema,
+  compare: compareResultSchema,
   inspect: inspectResultSchema,
   new: newResultSchema,
   start: startResultSchema,

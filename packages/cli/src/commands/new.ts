@@ -23,9 +23,33 @@ export const REMOTION_LICENSE_NOTICE =
 export const IGNORED_ENTRIES: readonly string[] = [WORKSPACE_DIR, '.git'];
 
 export interface NewOptions {
-  fromRef: string;
+  fromRef?: string;
+  blank?: boolean;
+  fps?: string | number;
+  width?: string | number;
+  height?: string | number;
+  duration?: string | number;
+  noRefAudio?: boolean;
+  refAudio?: boolean;
   force?: boolean;
   srt?: string;
+}
+
+function parsePositiveNumber(name: string, raw: string | number | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const value = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new BayaanError(`--${name} must be a positive number (got "${raw}").`);
+  }
+  return value;
+}
+
+function parsePositiveIntOption(name: string, raw: string | number | undefined, fallback: number): number {
+  const value = parsePositiveNumber(name, raw, fallback);
+  if (!Number.isInteger(value)) {
+    throw new BayaanError(`--${name} must be a positive integer (got "${raw}").`);
+  }
+  return value;
 }
 
 export const newResultSchema = z.object({
@@ -90,36 +114,85 @@ export async function scaffoldProject(
   const projectDir = path.resolve(deps.cwd, dir ?? '.');
   const rel = (target: string) => displayPath(target, deps.cwd);
 
-  const ref = await resolveReference(options.fromRef, projectDir, deps.cwd);
-  await assertWritableTarget(projectDir, options.force ?? false, deps.cwd);
-  const data = await loadReference(ref.copyFrom ?? ref.dir);
-
-  await mkdir(projectDir, { recursive: true });
-  if (ref.copyFrom) await copyReference(ref.copyFrom, ref.dir);
-
-  const warnings: string[] = [];
-  let audio: string | null = null;
-  if (data.meta.audioStreams.length > 0) {
-    const ffmpeg = await resolveFfmpeg({ exec: deps.exec, ...deps.resolve });
-    const extraction = await extractReferenceAudio(
-      { ffmpeg: ffmpeg.path, exec: deps.exec },
-      data.meta,
-      path.join(projectDir, 'public', 'audio'),
-      data.source ?? data.meta.source,
-    );
-    if (extraction.status === 'extracted') {
-      audio = path.relative(path.join(projectDir, 'public'), extraction.file).split(path.sep).join('/');
-    } else if (extraction.status === 'skipped') {
-      warnings.push(extraction.reason);
-    }
+  const isBlank = options.blank === true;
+  if (isBlank && options.fromRef !== undefined) {
+    throw new BayaanError('Pass either --from-ref <name> or --blank, not both.');
+  }
+  if (!isBlank && !options.fromRef) {
+    throw new BayaanError('Pass either --from-ref <name> or --blank.');
   }
 
-  const timeline = buildTimeline({
-    scenes: data.scenes.scenes,
-    beats: data.beats?.beats ?? [],
-    fps: data.meta.fps,
-    duration: data.meta.duration,
-  });
+  let refInfo: NewResult['reference'];
+  let width: number;
+  let height: number;
+  let duration: number;
+  let fps: number;
+  let compositionId: string;
+  let timeline: ReturnType<typeof buildTimeline>;
+  let palette: Awaited<ReturnType<typeof loadReference>>['palette'] = null;
+  let framesDir: string | null = null;
+  let frames: ReturnType<typeof referenceFrames> = [];
+  let audio: string | null = null;
+  const warnings: string[] = [];
+
+  if (isBlank) {
+    await assertWritableTarget(projectDir, options.force ?? false, deps.cwd);
+    await mkdir(projectDir, { recursive: true });
+    fps = parsePositiveNumber('fps', options.fps, 60);
+    width = parsePositiveIntOption('width', options.width, 1920);
+    height = parsePositiveIntOption('height', options.height, 1080);
+    duration = parsePositiveNumber('duration', options.duration, 60);
+    const projectSlug = slugify(path.basename(projectDir)) || 'blank';
+    compositionId = compositionIdFor(projectSlug);
+    timeline = buildTimeline({
+      scenes: [{ start: 0, end: duration }],
+      beats: [],
+      fps,
+      duration,
+    });
+    refInfo = { name: projectSlug, directory: rel(projectDir), copiedFrom: null };
+  } else {
+    const ref = await resolveReference(options.fromRef!, projectDir, deps.cwd);
+    await assertWritableTarget(projectDir, options.force ?? false, deps.cwd);
+    const data = await loadReference(ref.copyFrom ?? ref.dir);
+
+    await mkdir(projectDir, { recursive: true });
+    if (ref.copyFrom) await copyReference(ref.copyFrom, ref.dir);
+
+    const skipRefAudio = options.noRefAudio === true || options.refAudio === false;
+    if (!skipRefAudio && data.meta.audioStreams.length > 0) {
+      const ffmpeg = await resolveFfmpeg({ exec: deps.exec, ...deps.resolve });
+      const extraction = await extractReferenceAudio(
+        { ffmpeg: ffmpeg.path, exec: deps.exec },
+        data.meta,
+        path.join(projectDir, 'public', 'audio'),
+        data.source ?? data.meta.source,
+      );
+      if (extraction.status === 'extracted') {
+        audio = path.relative(path.join(projectDir, 'public'), extraction.file).split(path.sep).join('/');
+      } else if (extraction.status === 'skipped') {
+        warnings.push(extraction.reason);
+      }
+    }
+
+    width = data.meta.width;
+    height = data.meta.height;
+    duration = data.meta.duration;
+    fps = data.meta.fps;
+    palette = data.palette;
+    timeline = buildTimeline({
+      scenes: data.scenes.scenes,
+      beats: data.beats?.beats ?? [],
+      fps,
+      duration,
+    });
+    framesDir = data.framesDir
+      ? path.posix.join(WORKSPACE_DIR, 'reference', ref.name, 'frames', path.basename(data.framesDir))
+      : null;
+    frames = referenceFrames(data.frameNames);
+    compositionId = compositionIdFor(ref.name);
+    refInfo = { name: ref.name, directory: rel(ref.dir), copiedFrom: ref.copyFrom ? rel(ref.copyFrom) : null };
+  }
 
   let lyricsFile: string | null = null;
   let cueCount: number | undefined;
@@ -134,21 +207,17 @@ export async function scaffoldProject(
     parsedCues = parseSubtitles(await readFile(srtPath, 'utf8'));
   }
 
-  const framesDir = data.framesDir
-    ? path.posix.join(WORKSPACE_DIR, 'reference', ref.name, 'frames', path.basename(data.framesDir))
-    : null;
-  const compositionId = compositionIdFor(ref.name);
   const files = await renderProject({
-    packageName: slugify(path.basename(projectDir)) || `${ref.name}-video`,
+    packageName: slugify(path.basename(projectDir)) || `${refInfo.name}-video`,
     compositionId,
-    referenceName: ref.name,
-    referenceDuration: data.meta.duration,
-    width: data.meta.width,
-    height: data.meta.height,
+    referenceName: refInfo.name,
+    referenceDuration: duration,
+    width,
+    height,
     timeline,
-    palette: data.palette,
+    palette,
     framesDir,
-    frames: referenceFrames(data.frameNames),
+    frames,
     audio,
   });
   if (parsedCues) {
@@ -200,12 +269,12 @@ export async function scaffoldProject(
   return newResultSchema.parse({
     ok: true,
     directory: rel(projectDir),
-    reference: { name: ref.name, directory: rel(ref.dir), copiedFrom: ref.copyFrom ? rel(ref.copyFrom) : null },
+    reference: refInfo,
     composition: {
       id: compositionId,
       fps: timeline.fps,
-      width: data.meta.width,
-      height: data.meta.height,
+      width,
+      height,
       durationInFrames: timeline.durationInFrames,
     },
     counts: {
