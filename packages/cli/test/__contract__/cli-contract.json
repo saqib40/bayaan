@@ -1405,6 +1405,18 @@
           "default": "0.3",
           "choices": null,
           "description": "scene-change score (0-1) above which a cut is detected"
+        },
+        {
+          "flags": "--with-transcript",
+          "long": "--with-transcript",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "transcribe audio into .bayaan/reference/<name>/transcript.json when STT is configured"
         }
       ],
       "help": [
@@ -1419,6 +1431,7 @@
         "  --fps <fps>                frames per second to extract (default: \"4\")",
         "  --name <name>              reference name (default: slug of the file name)",
         "  --scene-threshold <score>  scene-change score (0-1) above which a cut is detected (default: \"0.3\")",
+        "  --with-transcript          transcribe audio into .bayaan/reference/<name>/transcript.json when STT is configured",
         "  -h, --help                 display help for command"
       ],
       "jsonResult": {
@@ -1580,6 +1593,12 @@
           "bpm": {
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "transcript": {
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -2402,6 +2421,24 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "firstSpeechAt": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "hookWps15": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "hookWps30": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -3046,6 +3083,12 @@
               "bpm": {
                 "type": [
                   "number",
+                  "null"
+                ]
+              },
+              "transcript": {
+                "type": [
+                  "string",
                   "null"
                 ]
               }

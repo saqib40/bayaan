@@ -15,6 +15,7 @@ import type { MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
 import { assertNoSymlinkWithin } from '../safety.js';
 import { SOURCE_SIDECAR, displayPath, referenceDir, referenceNameFor, slugify } from '../workspace.js';
+import { transcribeMedia } from './transcribe.js';
 
 export const DEFAULT_ANALYZE_FPS = 4;
 export const DEFAULT_SCENE_THRESHOLD = 0.3;
@@ -24,6 +25,7 @@ export const analyzeOptionsSchema = z.object({
   fps: z.coerce.number().positive().max(120).default(DEFAULT_ANALYZE_FPS),
   name: z.string().optional(),
   sceneThreshold: z.coerce.number().gt(0).lt(1).default(DEFAULT_SCENE_THRESHOLD),
+  withTranscript: z.boolean().optional(),
 });
 
 export type AnalyzeOptions = z.input<typeof analyzeOptionsSchema>;
@@ -65,6 +67,7 @@ export const analyzeResultSchema = z.object({
   analysisFps: z.number(),
   sceneThreshold: z.number(),
   bpm: z.number().nullable(),
+  transcript: z.string().nullable().optional(),
 });
 
 export type AnalyzeResult = z.infer<typeof analyzeResultSchema>;
@@ -172,6 +175,16 @@ export async function analyzeVideo(
     }),
   ]);
 
+  let transcriptPath: string | null | undefined;
+  if (options.withTranscript && info.audioStreams.length > 0) {
+    const tx = await transcribeMedia(
+      input,
+      { out: path.join(dir, 'transcript.json') },
+      { cwd: deps.cwd, exec: deps.exec, resolve: deps.resolve },
+    );
+    transcriptPath = tx.skipped ? null : tx.json;
+  }
+
   const rel = (target: string) => displayPath(target, deps.cwd);
   return analyzeResultSchema.parse({
     ok: true,
@@ -196,6 +209,7 @@ export async function analyzeVideo(
     analysisFps: options.fps,
     sceneThreshold: options.sceneThreshold,
     bpm: beats.bpm,
+    ...(options.withTranscript ? { transcript: transcriptPath ?? null } : {}),
   });
 }
 
@@ -230,6 +244,11 @@ export async function runAnalyze(
   );
   output.info(`  palette  ${counts.scenes} scene${counts.scenes === 1 ? '' : 's'} → ${files.palette}`);
   output.info(`  overview ${files.contactSheet}`);
+  if (result.transcript) {
+    output.info(`  speech   ${result.transcript}`);
+  } else if (options.withTranscript) {
+    output.info('  speech   skipped (no STT provider configured or no audio stream)');
+  }
   if (counts.cuts === 0 && meta.duration > 5) {
     output.info(
       `  tip      no cuts detected at threshold ${result.sceneThreshold}; try \`--scene-threshold 0.2\` for subtle transitions.`,

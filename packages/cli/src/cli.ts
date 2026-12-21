@@ -125,7 +125,8 @@ export function createProgram(): Command {
     .option('--fps <fps>', 'frames per second to extract', '4')
     .option('--name <name>', 'reference name (default: slug of the file name)')
     .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
-    .action(async (video: string, options: { fps: string; name?: string; sceneThreshold: string }, command: Command) => {
+    .option('--with-transcript', 'transcribe audio into .bayaan/reference/<name>/transcript.json when STT is configured')
+    .action(async (video: string, options: { fps: string; name?: string; sceneThreshold: string; withTranscript?: boolean }, command: Command) => {
       const output = outputFor(command);
       const exec = createExec();
       process.exitCode = await runAnalyze(output, video, options, {

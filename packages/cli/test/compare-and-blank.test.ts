@@ -87,6 +87,25 @@ describe('bayaan compare and new --blank / --no-ref-audio (#18)', () => {
     const one = await compareReferences(['ref-b'], { cwd: ws });
     expect(one.count).toBe(1);
     expect(one.references[0]?.name).toBe('ref-b');
+
+    // Add a transcript to ref-a and verify hook WPS + firstSpeechAt appear in JSON and Markdown.
+    writeFileSync(
+      path.join(ws, '.bayaan', 'reference', 'ref-a', 'transcript.json'),
+      JSON.stringify({
+        source: 'ref-a.mp4',
+        provider: 'test',
+        offsetS: 0,
+        language: 'en',
+        segments: [
+          { start: 0.5, end: 5.5, text: 'one two three four five six seven eight nine ten', words: [] },
+          { start: 10.0, end: 15.0, text: 'eleven twelve thirteen fourteen fifteen', words: [] },
+        ],
+      }),
+    );
+    const withSpeech = await compareReferences(['ref-a', 'ref-b'], { cwd: ws });
+    expect(withSpeech.references[0]).toMatchObject({ firstSpeechAt: 0.5, hookWps15: 1, hookWps30: 0.5 });
+    expect(withSpeech.markdown).toContain('Speech (15s/30s WPS, 1st)');
+    expect(withSpeech.markdown).toContain('1.00/0.50 (0.5s)');
   });
 
   it('scaffolds a clean --blank project without reference media', async () => {

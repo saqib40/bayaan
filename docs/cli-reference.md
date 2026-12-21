@@ -119,7 +119,7 @@ bayaan init --agents cursor-rules --dir ../my-video
 Analyze a reference video into `.bayaan/reference/<name>/` (frames, scenes, beats, palette).
 
 ```text
-bayaan analyze <video> [--fps <fps>] [--name <name>] [--scene-threshold <score>]
+bayaan analyze <video> [--fps <fps>] [--name <name>] [--scene-threshold <score>] [--with-transcript]
 ```
 
 | Option | Default | Meaning |
@@ -128,6 +128,7 @@ bayaan analyze <video> [--fps <fps>] [--name <name>] [--scene-threshold <score>]
 | `--fps <fps>` | `4` | Frames per second to extract |
 | `--name <name>` | slug of the file name | Reference name |
 | `--scene-threshold <score>` | `0.3` | Scene-change score (0-1) above which a cut is detected |
+| `--with-transcript` | | Transcribe audio into `.bayaan/reference/<name>/transcript.json` when STT is configured |
 
 Writes `.bayaan/reference/<name>/`:
 
@@ -268,7 +269,7 @@ bayaan compare [refs...]
 |---|---|---|
 | `[refs...]` | all under `.bayaan/reference/` | Reference names to compare |
 
-- Outputs a Markdown table comparing cuts (`0–3 / 0–15 / 0–30 / 0–60s`), average shot duration (`all / 60s`), BPM, silence count, and top palette hexes.
+- Outputs a Markdown table comparing cuts (`0–3 / 0–15 / 0–30 / 0–60s`), average shot duration (`all / 60s`), BPM, silence count, optional speech pacing (`15s/30s` hook WPS and first speech timestamp when `transcript.json` exists), and top palette hexes.
 - `--json`: `{ ok, count, references, markdown }`.
 - Exit: `0`; `1` when no references are found or a named reference is missing.
 

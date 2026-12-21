@@ -7,6 +7,7 @@ import { scenesFileSchema } from '../analysis/scenes.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { roundSeconds } from '../media/time.js';
 import type { Output } from '../output.js';
+import { transcriptSchema, type Transcript } from '../stt/transcript.js';
 import { referenceDir, slugify, workspaceRoot } from '../workspace.js';
 import { metaFileSchema } from './analyze.js';
 
@@ -28,6 +29,9 @@ export const compareEntrySchema = z.object({
   bpm: z.number().nullable(),
   silences: z.number().int(),
   palette: z.array(z.string()),
+  firstSpeechAt: z.number().nullable().optional(),
+  hookWps15: z.number().nullable().optional(),
+  hookWps30: z.number().nullable().optional(),
 });
 
 export const compareResultSchema = z.object({
@@ -68,20 +72,60 @@ function averageShotIn(scenes: readonly { start: number; end: number }[], maxSec
   return roundSeconds(clipped.reduce((sum, d) => sum + d, 0) / clipped.length, 2);
 }
 
+function computeSpeechMetrics(
+  transcript: Transcript | null,
+  duration: number,
+): { firstSpeechAt: number | null; hookWps15: number | null; hookWps30: number | null } {
+  if (!transcript || transcript.segments.length === 0) {
+    return { firstSpeechAt: null, hookWps15: null, hookWps30: null };
+  }
+  const sorted = [...transcript.segments].sort((a, b) => a.start - b.start);
+  const firstSpeechAt = roundSeconds(sorted[0]!.start + transcript.offsetS, 2);
+
+  const countWordsIn = (limit: number) => {
+    let words = 0;
+    for (const seg of sorted) {
+      const start = seg.start + transcript.offsetS;
+      const end = seg.end + transcript.offsetS;
+      if (start >= limit) break;
+      const tokens = seg.text.trim().split(/\s+/).filter(Boolean).length;
+      if (end <= limit) {
+        words += tokens;
+      } else {
+        const span = Math.max(0.05, end - start);
+        words += tokens * ((limit - start) / span);
+      }
+    }
+    const window = Math.max(0.1, Math.min(limit, duration));
+    return roundSeconds(words / window, 2);
+  };
+
+  return {
+    firstSpeechAt,
+    hookWps15: countWordsIn(15),
+    hookWps30: countWordsIn(30),
+  };
+}
+
 /** Builds a concise Markdown table comparing analyzed references side by side. */
 export function formatCompareTable(entries: readonly CompareEntry[]): string {
+  const hasSpeech = entries.some((e) => e.firstSpeechAt !== null && e.firstSpeechAt !== undefined);
   const header = [
-    '| Reference | Duration | Cuts (0–3 / 0–15 / 0–30 / 0–60s) | Avg shot (all / 60s) | BPM | Silences | Palette |',
-    '|---|---:|---:|---:|---:|---:|---|',
+    `| Reference | Duration | Cuts (0–3 / 0–15 / 0–30 / 0–60s) | Avg shot (all / 60s) | BPM | Silences |${hasSpeech ? ' Speech (15s/30s WPS, 1st) |' : ''} Palette |`,
+    `|---|---:|---:|---:|---:|---:|${hasSpeech ? '---:|' : ''}---|`,
   ];
-  const rows = entries.map(
-    (entry) =>
+  const rows = entries.map((entry) => {
+    const speechCol = hasSpeech
+      ? ` ${entry.hookWps15 === null || entry.hookWps15 === undefined ? '—' : `${entry.hookWps15.toFixed(2)}/${(entry.hookWps30 ?? 0).toFixed(2)} (${(entry.firstSpeechAt ?? 0).toFixed(1)}s)`} |`
+      : '';
+    return (
       `| ${entry.name} | ${entry.duration.toFixed(1)}s | ` +
       `${entry.cuts.first3s} / ${entry.cuts.first15s} / ${entry.cuts.first30s} / ${entry.cuts.first60s} | ` +
       `${entry.avgShotSeconds.toFixed(2)}s / ${entry.avgShotFirst60s.toFixed(2)}s | ` +
-      `${entry.bpm === null ? '—' : entry.bpm.toFixed(1)} | ${entry.silences} | ` +
-      `${entry.palette.slice(0, 4).join(' ')} |`,
-  );
+      `${entry.bpm === null ? '—' : entry.bpm.toFixed(1)} | ${entry.silences} |${speechCol} ` +
+      `${entry.palette.slice(0, 4).join(' ')} |`
+    );
+  });
   return [...header, ...rows].join('\n');
 }
 
@@ -123,6 +167,8 @@ export async function compareReferences(
     const scenes = await readOptionalJson(path.join(dir, 'scenes.json'), scenesFileSchema);
     const beats = await readOptionalJson(path.join(dir, 'beats.json'), beatsFileSchema);
     const palette = await readOptionalJson(path.join(dir, 'palette.json'), paletteFileSchema);
+    const transcript = await readOptionalJson(path.join(dir, 'transcript.json'), transcriptSchema);
+    const speech = computeSpeechMetrics(transcript, meta.duration);
 
     const cutTimes = (scenes?.cuts ?? []).map((c) => c.time);
     const sceneList = scenes?.scenes ?? [{ start: 0, end: meta.duration }];
@@ -145,6 +191,7 @@ export async function compareReferences(
         bpm: beats?.bpm ?? null,
         silences: beats?.dynamics?.silences.length ?? 0,
         palette: (palette?.overall ?? []).slice(0, 5).map((c) => c.hex),
+        ...speech,
       }),
     );
   }
