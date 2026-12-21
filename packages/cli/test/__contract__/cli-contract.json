@@ -1067,6 +1067,42 @@
           "default": null,
           "choices": null,
           "description": "output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)"
+        },
+        {
+          "flags": "--no-audio-qc",
+          "long": "--no-audio-qc",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": true,
+          "default": null,
+          "choices": null,
+          "description": "skip audio loudness, beat and cut-to-audio analysis"
+        },
+        {
+          "flags": "--target-lufs <lufs>",
+          "long": "--target-lufs",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "target integrated loudness for warnings (default: -14)"
+        },
+        {
+          "flags": "--max-true-peak <dbfs>",
+          "long": "--max-true-peak",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "maximum true peak dBFS before warning (default: -1.0)"
         }
       ],
       "help": [
@@ -1075,16 +1111,19 @@
         "Render a visual contact sheet + timestamp grid for any local clip or render",
         "",
         "Arguments:",
-        "  video             path to the local video file",
+        "  video                   path to the local video file",
         "",
         "Options:",
-        "  --fps <fps>       target sampling rate (overrides default --tiles when --tiles is omitted)",
-        "  --tiles <n>       number of tiles evenly spaced across the range (default: \"36\")",
-        "  --columns <n>     columns in the contact sheet grid (default: \"6\")",
-        "  --from <seconds>  range start in seconds",
-        "  --to <seconds>    range end in seconds",
-        "  --out <file>      output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)",
-        "  -h, --help        display help for command"
+        "  --fps <fps>             target sampling rate (overrides default --tiles when --tiles is omitted)",
+        "  --tiles <n>             number of tiles evenly spaced across the range (default: \"36\")",
+        "  --columns <n>           columns in the contact sheet grid (default: \"6\")",
+        "  --from <seconds>        range start in seconds",
+        "  --to <seconds>          range end in seconds",
+        "  --out <file>            output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)",
+        "  --no-audio-qc           skip audio loudness, beat and cut-to-audio analysis",
+        "  --target-lufs <lufs>    target integrated loudness for warnings (default: -14)",
+        "  --max-true-peak <dbfs>  maximum true peak dBFS before warning (default: -1.0)",
+        "  -h, --help              display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1432,6 +1471,50 @@
                       "maxOffsetSeconds",
                       "meanAbsOffsetSeconds",
                       "offBeatCuts"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "loudness": {
+                    "type": "object",
+                    "properties": {
+                      "integratedLufs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lra": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "truePeakDbfs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "targetLufs": {
+                        "type": "number"
+                      },
+                      "maxTruePeakDbfs": {
+                        "type": "number"
+                      },
+                      "warnings": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "integratedLufs",
+                      "lra",
+                      "truePeakDbfs",
+                      "targetLufs",
+                      "maxTruePeakDbfs",
+                      "warnings"
                     ],
                     "additionalProperties": false
                   }

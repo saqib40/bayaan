@@ -189,6 +189,7 @@ Render a visual contact sheet + timestamp grid for any local clip or render (e.g
 
 ```text
 bayaan inspect <video> [--fps <fps>] [--tiles <n>] [--columns <n>] [--from <seconds>] [--to <seconds>] [--out <file>]
+               [--no-audio-qc] [--target-lufs <lufs>] [--max-true-peak <dbfs>]
 ```
 
 | Option | Default | Meaning |
@@ -200,6 +201,9 @@ bayaan inspect <video> [--fps <fps>] [--tiles <n>] [--columns <n>] [--from <seco
 | `--from <seconds>` | `0` | Range start |
 | `--to <seconds>` | video duration | Range end |
 | `--out <file>` | `.bayaan/inspect/<name>.jpg` | Output JPG path inside the project (writes `<name>.meta.json` alongside it) |
+| `--no-audio-qc` | | Skip `ebur128` loudness, beat and cut-to-audio analysis |
+| `--target-lufs <lufs>` | `-14` | Target integrated loudness (LUFS) for warnings (`target ± 3 LUFS`) |
+| `--max-true-peak <dbfs>` | `-1.0` | Maximum true peak (dBFS) before warning |
 
 - `--json`: `{ ok, video, sheet, metaFile, meta, crop, motion, edgeSeams, audio, warnings, range, grid, tiles }`.
 - Exit: `0`; `1` for a URL, invalid range/options, or unreadable video; `2` without ffmpeg/ffprobe.

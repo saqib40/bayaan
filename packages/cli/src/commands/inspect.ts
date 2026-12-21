@@ -4,11 +4,15 @@ import { z } from 'zod';
 import { audioDynamicsSchema, detectBeats } from '../analysis/beats.js';
 import { cropBoxSchema, detectCropBox, type CropBox } from '../analysis/crop.js';
 import {
+  DEFAULT_MAX_TRUE_PEAK_DBFS,
+  DEFAULT_TARGET_LUFS,
   analyzeCutAudioAlignment,
   analyzeMotionRanges,
+  audioLoudnessSchema,
   audioSyncSchema,
   edgeSeamSchema,
   inspectEdgeSeams,
+  measureAudioLoudness,
   motionAnalysisSchema,
   type EdgeSeam,
 } from '../analysis/inspect-qa.js';
@@ -38,6 +42,9 @@ export interface InspectOptions {
   from?: string;
   to?: string;
   out?: string;
+  audioQc?: boolean;
+  targetLufs?: string;
+  maxTruePeak?: string;
 }
 
 export interface InspectDeps {
@@ -72,6 +79,7 @@ export const inspectResultSchema = z.object({
     .object({
       dynamics: audioDynamicsSchema,
       sync: audioSyncSchema,
+      loudness: audioLoudnessSchema.optional(),
     })
     .nullable(),
   warnings: z.array(z.string()),
@@ -131,6 +139,10 @@ export async function inspectVideo(
   const parsedColumns = options.columns === undefined ? DEFAULT_INSPECT_COLUMNS : parsePositiveInt('columns', options.columns, 20);
   const parsedFrom = options.from === undefined ? 0 : parseZoomNumber('from', options.from);
   if (parsedFrom < 0) throw new BayaanError(`--from must be >= 0 (got ${parsedFrom}).`);
+  const targetLufs = options.targetLufs === undefined ? DEFAULT_TARGET_LUFS : parseZoomNumber('target-lufs', options.targetLufs);
+  const maxTruePeakDbfs =
+    options.maxTruePeak === undefined ? DEFAULT_MAX_TRUE_PEAK_DBFS : parseZoomNumber('max-true-peak', options.maxTruePeak);
+  const runAudioQc = options.audioQc !== false;
 
   const resolveDeps: Partial<ResolveDeps> = { exec: deps.exec, ...deps.resolve };
   const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(resolveDeps), resolveFfprobe(resolveDeps)]);
@@ -165,7 +177,7 @@ export async function inspectVideo(
 
   const cropPromise = detectCropBox(tools, videoPath, { width: info.width, height: info.height, duration: info.duration });
   const audioStream = info.audioStreams[0]?.index ?? null;
-  const [crop, layout, motion, rawEdgeSeams, scenes, beats] = await Promise.all([
+  const [crop, layout, motion, rawEdgeSeams, scenes, beats, loudness] = await Promise.all([
     cropPromise,
     buildContactSheet(tools, videoPath, outFile, {
       duration: span,
@@ -175,12 +187,15 @@ export async function inspectVideo(
     }),
     analyzeMotionRanges(tools, videoPath, { from: parsedFrom, to, sourceFps: info.fps }),
     inspectEdgeSeams(tools, videoPath, edgeTemp, { from: parsedFrom, to, width: info.width, height: info.height }),
-    audioStream !== null
+    audioStream !== null && runAudioQc
       ? cropPromise.then((detectedCrop) =>
           detectScenes(tools, videoPath, { threshold: 0.3, duration: info.duration, crop: detectedCrop }),
         )
       : Promise.resolve(null),
-    audioStream !== null ? detectBeats(tools, videoPath, audioStream) : Promise.resolve(null),
+    audioStream !== null && runAudioQc ? detectBeats(tools, videoPath, audioStream) : Promise.resolve(null),
+    audioStream !== null && runAudioQc
+      ? measureAudioLoudness(tools, videoPath, audioStream, { from: parsedFrom, to, targetLufs, maxTruePeakDbfs })
+      : Promise.resolve(null),
   ]);
 
   const edgeSeams = filterRedundantCropBorders(rawEdgeSeams, crop, info.width, info.height);
@@ -192,6 +207,7 @@ export async function inspectVideo(
             scenes.cuts.filter((c) => c.time >= parsedFrom && c.time <= to),
             beats.beats.filter((b) => b.time >= parsedFrom && b.time <= to),
           ),
+          ...(loudness ? { loudness } : {}),
         }
       : null;
 
@@ -206,6 +222,9 @@ export async function inspectVideo(
   for (const seam of edgeSeams) {
     const label = seam.kind === 'dark-border' ? 'baked dark border' : 'edge seam';
     warnings.push(`${seam.edge} ${label} (~${seam.widthPx}px; edge luma ${seam.edgeMean} vs interior ${seam.interiorMean}).`);
+  }
+  if (loudness) {
+    warnings.push(...loudness.warnings);
   }
 
   const tiles = Array.from({ length: layout.tiles }, (_, index) => {
@@ -275,6 +294,11 @@ export async function runInspect(
         ? ` · active ${result.motion.activeRange.from}–${result.motion.activeRange.to}s`
         : ' · active: none (frozen)'),
   );
+  if (result.audio?.loudness) {
+    const { integratedLufs, lra, truePeakDbfs } = result.audio.loudness;
+    const fmt = (value: number | null, unit: string) => (value === null ? 'n/a' : `${value.toFixed(1)} ${unit}`);
+    output.info(`  loud   I ${fmt(integratedLufs, 'LUFS')} · LRA ${fmt(lra, 'LU')} · True Peak ${fmt(truePeakDbfs, 'dBFS')}`);
+  }
   if (result.audio?.sync && result.audio.sync.cutsCount > 0 && result.audio.sync.beatsCount > 0) {
     output.info(
       `  audio  ${result.audio.sync.alignedCuts}/${result.audio.sync.cutsCount} cuts on beat (<= ${result.audio.sync.toleranceSeconds}s)`,

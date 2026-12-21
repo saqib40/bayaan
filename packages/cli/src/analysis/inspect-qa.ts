@@ -46,10 +46,20 @@ export const audioSyncSchema = z.object({
   offBeatCuts: z.array(z.number()),
 });
 
+export const audioLoudnessSchema = z.object({
+  integratedLufs: z.number().nullable(),
+  lra: z.number().nullable(),
+  truePeakDbfs: z.number().nullable(),
+  targetLufs: z.number(),
+  maxTruePeakDbfs: z.number(),
+  warnings: z.array(z.string()),
+});
+
 export type TimeSpan = z.infer<typeof timeSpanSchema>;
 export type MotionAnalysis = z.infer<typeof motionAnalysisSchema>;
 export type EdgeSeam = z.infer<typeof edgeSeamSchema>;
 export type AudioSyncSummary = z.infer<typeof audioSyncSchema>;
+export type AudioLoudness = z.infer<typeof audioLoudnessSchema>;
 
 export interface MotionSample {
   time: number;
@@ -325,4 +335,109 @@ export function analyzeCutAudioAlignment(
     meanAbsOffsetSeconds: roundSeconds(offsets.reduce((sum, v) => sum + v, 0) / offsets.length),
     offBeatCuts,
   };
+}
+
+export const DEFAULT_TARGET_LUFS = -14;
+export const DEFAULT_MAX_TRUE_PEAK_DBFS = -1.0;
+
+function parseDbValue(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '-inf' || normalized === 'inf' || normalized === 'nan') return null;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? roundSeconds(value, 1) : null;
+}
+
+/** Builds loudness warnings from integrated LUFS, LRA, and true peak against web/YouTube targets. */
+export function evaluateLoudnessWarnings(
+  metrics: { integratedLufs: number | null; lra: number | null; truePeakDbfs: number | null },
+  options: { targetLufs?: number; maxTruePeakDbfs?: number } = {},
+): string[] {
+  const targetLufs = options.targetLufs ?? DEFAULT_TARGET_LUFS;
+  const maxTruePeakDbfs = options.maxTruePeakDbfs ?? DEFAULT_MAX_TRUE_PEAK_DBFS;
+  const warnings: string[] = [];
+
+  if (metrics.truePeakDbfs !== null) {
+    if (metrics.truePeakDbfs > 0) {
+      warnings.push(`Audio clipping: true peak ${metrics.truePeakDbfs.toFixed(1)} dBFS exceeds 0.0 dBFS.`);
+    } else if (metrics.truePeakDbfs > maxTruePeakDbfs) {
+      warnings.push(
+        `True peak ${metrics.truePeakDbfs.toFixed(1)} dBFS exceeds max target ${maxTruePeakDbfs.toFixed(1)} dBFS.`,
+      );
+    }
+  }
+  if (metrics.integratedLufs !== null) {
+    if (metrics.integratedLufs < -24) {
+      warnings.push(`Audio mix is very quiet: integrated loudness ${metrics.integratedLufs.toFixed(1)} LUFS (< -24 LUFS).`);
+    } else if (Math.abs(metrics.integratedLufs - targetLufs) > 3) {
+      warnings.push(
+        `Integrated loudness ${metrics.integratedLufs.toFixed(1)} LUFS is outside ${targetLufs.toFixed(1)} ± 3.0 LUFS target.`,
+      );
+    }
+  }
+  if (metrics.lra !== null && metrics.lra > 12) {
+    warnings.push(`High loudness range: LRA ${metrics.lra.toFixed(1)} LU (> 12.0 LU) — consider leveling/compression.`);
+  }
+  return warnings;
+}
+
+/**
+ * Parses the `Summary:` block emitted by FFmpeg `ebur128=peak=true` on stderr into structured
+ * integrated loudness (LUFS), loudness range (LU), and true peak (dBFS).
+ */
+export function parseEbur128Summary(
+  stderr: string,
+  options: { targetLufs?: number; maxTruePeakDbfs?: number } = {},
+): AudioLoudness {
+  const targetLufs = options.targetLufs ?? DEFAULT_TARGET_LUFS;
+  const maxTruePeakDbfs = options.maxTruePeakDbfs ?? DEFAULT_MAX_TRUE_PEAK_DBFS;
+  const summaryIndex = stderr.lastIndexOf('Summary:');
+  const block = summaryIndex >= 0 ? stderr.slice(summaryIndex) : stderr;
+
+  const integratedMatch = /Integrated loudness:[\s\S]*?\bI:\s*(-?inf|-?\d+(?:\.\d+)?)\s*LUFS/i.exec(block);
+  const lraMatch = /Loudness range:[\s\S]*?\bLRA:\s*(-?inf|-?\d+(?:\.\d+)?)\s*LU/i.exec(block);
+  const peakMatch = /True peak:[\s\S]*?\bPeak:\s*(-?inf|-?\d+(?:\.\d+)?)\s*dBFS/i.exec(block);
+
+  const integratedLufs = parseDbValue(integratedMatch?.[1]);
+  const lra = parseDbValue(lraMatch?.[1]);
+  const truePeakDbfs = parseDbValue(peakMatch?.[1]);
+  const warnings = evaluateLoudnessWarnings({ integratedLufs, lra, truePeakDbfs }, { targetLufs, maxTruePeakDbfs });
+
+  return audioLoudnessSchema.parse({
+    integratedLufs,
+    lra,
+    truePeakDbfs,
+    targetLufs,
+    maxTruePeakDbfs,
+    warnings,
+  });
+}
+
+/** Measures integrated loudness (LUFS), LRA (LU), and true peak (dBFS) via FFmpeg `ebur128=peak=true`. */
+export async function measureAudioLoudness(
+  tools: MediaTools,
+  input: string,
+  audioStream: number,
+  options: { from?: number; to?: number; targetLufs?: number; maxTruePeakDbfs?: number } = {},
+): Promise<AudioLoudness> {
+  const rangeArgs: string[] = [];
+  if (options.from !== undefined && options.from > 0) rangeArgs.push('-ss', String(options.from));
+  const span = options.to !== undefined ? options.to - (options.from ?? 0) : undefined;
+  const durationArgs = span !== undefined && span > 0 ? ['-t', String(span)] : [];
+  const { stderr } = await runFfmpeg(
+    tools,
+    [
+      '-loglevel', 'info',
+      ...rangeArgs,
+      '-i', input,
+      ...durationArgs,
+      '-map', `0:${audioStream}`,
+      '-vn',
+      '-af', 'ebur128=peak=true',
+      '-f', 'null',
+      '-',
+    ],
+    'measuring audio loudness (ebur128)',
+  );
+  return parseEbur128Summary(stderr, options);
 }

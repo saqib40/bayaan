@@ -102,6 +102,9 @@ export function createProgram(): Command {
     .option('--from <seconds>', 'range start in seconds')
     .option('--to <seconds>', 'range end in seconds')
     .option('--out <file>', 'output JPG path inside the project (default: .bayaan/inspect/<name>.jpg)')
+    .option('--no-audio-qc', 'skip audio loudness, beat and cut-to-audio analysis')
+    .option('--target-lufs <lufs>', 'target integrated loudness for warnings (default: -14)')
+    .option('--max-true-peak <dbfs>', 'maximum true peak dBFS before warning (default: -1.0)')
     .action(async (video: string, options: InspectOptions, command: Command) => {
       process.exitCode = await runInspect(video, options, outputFor(command));
     });

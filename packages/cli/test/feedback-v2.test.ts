@@ -13,6 +13,7 @@ import {
   inspectVideo,
   metaFileSchema,
   parseCropDetect,
+  parseEbur128Summary,
   parseSubtitles,
   resolveFfmpeg,
   scaffoldProject,
@@ -221,6 +222,60 @@ describe('inspect QA and audio dynamics helpers', () => {
     );
     expect(sync).toMatchObject({ cutsCount: 2, alignedCuts: 1, offBeatCuts: [2.5], maxOffsetSeconds: 0.5 });
   });
+
+  it('parses ebur128 loudness summaries and flags clipping, quiet mixes, and high LRA', () => {
+    const sample = [
+      '[Parsed_ebur128_0 @ 0x1] Summary:',
+      '  Integrated loudness:',
+      '    I:         -11.2 LUFS',
+      '  Loudness range:',
+      '    LRA:        14.5 LU',
+      '  True peak:',
+      '    Peak:        0.3 dBFS',
+    ].join('\n');
+    const parsed = parseEbur128Summary(sample);
+    expect(parsed).toMatchObject({
+      integratedLufs: -11.2,
+      lra: 14.5,
+      truePeakDbfs: 0.3,
+      targetLufs: -14,
+      maxTruePeakDbfs: -1,
+    });
+    expect(parsed.warnings.some((w) => /clipping/i.test(w))).toBe(true);
+    expect(parsed.warnings.some((w) => /LRA/i.test(w))).toBe(true);
+
+    const quietParsed = parseEbur128Summary(
+      'Summary:\n  Integrated loudness:\n    I: -28.0 LUFS\n  Loudness range:\n    LRA: 2.0 LU\n  True peak:\n    Peak: -inf dBFS',
+    );
+    expect(quietParsed.truePeakDbfs).toBeNull();
+    expect(quietParsed.warnings.some((w) => /very quiet/i.test(w))).toBe(true);
+  });
+
+  it('measures real audio loudness via ebur128 in inspect and honors --no-audio-qc', async () => {
+    const project = path.join(workDir, 'inspect-loud-proj');
+    mkdirSync(project, { recursive: true });
+    const loudClip = path.join(workDir, 'loud-sine.mp4');
+    const ffmpeg = await resolveFfmpeg();
+    const r = await exec(ffmpeg.path, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:d=1.5',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5',
+      '-af', 'volume=1.0',
+      '-c:v', 'mpeg4', '-q:v', '4', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '128k',
+      loudClip,
+    ]);
+    if (r.exitCode !== 0) throw new Error(`loud setup failed: ${r.stderr}`);
+
+    const res = await inspectVideo(loudClip, { tiles: '4', maxTruePeak: '-20' }, { cwd: project });
+    expect(res.audio?.loudness).toBeDefined();
+    expect(res.audio?.loudness?.integratedLufs).not.toBeNull();
+    expect(res.audio?.loudness?.truePeakDbfs).not.toBeNull();
+    expect(res.warnings.some((w) => /True peak/i.test(w))).toBe(true);
+
+    const skipped = await inspectVideo(loudClip, { tiles: '4', audioQc: false }, { cwd: project });
+    expect(skipped.audio).toBeNull();
+  }, 30_000);
 });
 
 describe('subtitles and new --srt', () => {

@@ -95,14 +95,21 @@ export {
 export { cropBoxSchema, detectCropBox, parseCropDetect, type CropBox } from './analysis/crop.js';
 export { analyzeAudioDynamics, type AudioDynamics, type AudioSilence, type AudioSwell } from './analysis/beats.js';
 export {
+  DEFAULT_MAX_TRUE_PEAK_DBFS,
+  DEFAULT_TARGET_LUFS,
   analyzeCutAudioAlignment,
   analyzeMotionRanges,
   detectEdgeSeams,
+  evaluateLoudnessWarnings,
   inspectEdgeSeams,
+  measureAudioLoudness,
+  parseEbur128Summary,
   summarizeMotionSamples,
+  audioLoudnessSchema,
   motionAnalysisSchema,
   edgeSeamSchema,
   audioSyncSchema,
+  type AudioLoudness,
   type AudioSyncSummary,
   type EdgeSeam,
   type MotionAnalysis,
