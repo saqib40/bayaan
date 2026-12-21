@@ -21,12 +21,20 @@ import {
   resolveSttProvider,
   type SttProviderOption,
 } from '../stt/env.js';
-import { formatTranscriptMarkdown, parseImportedTranscript, transcriptSchema, type Transcript } from '../stt/transcript.js';
+import {
+  formatMergedTimelineMarkdown,
+  formatTranscriptMarkdown,
+  mergeTranscriptsToTimeline,
+  parseImportedTranscript,
+  transcriptSchema,
+  type Transcript,
+} from '../stt/transcript.js';
 import { displayPath, slugify, workspaceRoot } from '../workspace.js';
 
 export interface TranscribeOptions {
   provider?: string;
   from?: string;
+  merge?: string;
   name?: string;
   normalize?: boolean;
   keyterms?: string;
@@ -193,12 +201,97 @@ async function runAdapter(
   return transcribeWithCustomCommand(ctx);
 }
 
+async function loadTranscriptForTrack(transcriptsDir: string, fileRef: string): Promise<Transcript | null> {
+  const base = path.basename(fileRef, path.extname(fileRef));
+  const candidates = [path.join(transcriptsDir, `${slugify(base)}.json`), path.join(transcriptsDir, `${base}.json`)];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const parsed = transcriptSchema.safeParse(JSON.parse(await readFile(candidate, 'utf8')));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // ignore invalid file
+    }
+  }
+  return null;
+}
+
+/** Merges synced transcripts using an `offsets.json` produced by `bayaan sync`. */
+export async function mergeSyncedTranscripts(
+  offsetsFile: string,
+  options: { name?: string; out?: string; cwd?: string } = {},
+): Promise<TranscribeResult> {
+  const cwd = options.cwd ?? process.cwd();
+  const offsetsPath = path.resolve(cwd, offsetsFile);
+  if (!existsSync(offsetsPath)) throw new BayaanError(`Offsets file not found: ${offsetsFile}`);
+  const parsedOffsets = JSON.parse(await readFile(offsetsPath, 'utf8')) as {
+    master?: string;
+    offsets?: { file: string; offsetSeconds: number }[];
+  };
+  if (!parsedOffsets.master || !Array.isArray(parsedOffsets.offsets)) {
+    throw new BayaanError(`Invalid offsets file "${offsetsFile}": expected { master, offsets[] }.`);
+  }
+
+  const transcriptsDir = path.join(workspaceRoot(cwd), 'transcripts');
+  const entries: { track: string; offsetSeconds: number; transcript: Transcript }[] = [];
+  const allRefs = [
+    { file: parsedOffsets.master, offsetSeconds: 0 },
+    ...parsedOffsets.offsets,
+  ];
+  for (const ref of allRefs) {
+    const transcript = await loadTranscriptForTrack(transcriptsDir, ref.file);
+    if (!transcript) continue;
+    const track = slugify(path.basename(ref.file, path.extname(ref.file))) || ref.file;
+    entries.push({ track, offsetSeconds: ref.offsetSeconds, transcript });
+  }
+  if (entries.length === 0) {
+    throw new BayaanError(`No matching transcripts found under ${displayPath(transcriptsDir, cwd)} for ${offsetsFile}.`);
+  }
+
+  const timeline = mergeTranscriptsToTimeline(parsedOffsets.master, entries);
+  const name = slugify(options.name ?? 'merged-timeline') || 'merged-timeline';
+  const outBase = options.out ? path.resolve(cwd, options.out) : path.join(transcriptsDir, name);
+  const jsonPath = outBase.endsWith('.json') ? outBase : `${outBase}.json`;
+  const mdPath = jsonPath.replace(/\.json$/i, '.md');
+  await assertNoSymlinkWithin(cwd, jsonPath, 'write');
+  await assertNoSymlinkWithin(cwd, mdPath, 'write');
+  await mkdir(path.dirname(jsonPath), { recursive: true });
+  await Promise.all([
+    writeFile(jsonPath, `${JSON.stringify(timeline, null, 2)}\n`, 'utf8'),
+    writeFile(mdPath, formatMergedTimelineMarkdown(timeline), 'utf8'),
+  ]);
+  return transcribeResultSchema.parse({
+    ok: true,
+    skipped: false,
+    provider: 'merge',
+    source: displayPath(offsetsPath, cwd),
+    json: displayPath(jsonPath, cwd),
+    markdown: displayPath(mdPath, cwd),
+    segments: timeline.segments.length,
+  });
+}
+
 export async function runTranscribe(
-  input: string,
+  input: string | undefined,
   options: TranscribeOptions,
   output: Output,
   overrides: Partial<TranscribeDeps> = {},
 ): Promise<ExitCodeValue> {
+  if (options.merge !== undefined) {
+    const result = await mergeSyncedTranscripts(options.merge, {
+      name: options.name,
+      out: options.out,
+      cwd: overrides.cwd ?? process.cwd(),
+    });
+    output.result(result);
+    output.info(`Merged transcripts from ${result.source} → ${result.segments} segment(s)`);
+    output.info(`  json     ${result.json}`);
+    output.info(`  markdown ${result.markdown}`);
+    return ExitCode.Ok;
+  }
+  if (!input) {
+    throw new BayaanError('Provide an audio/video <input> path, or pass --merge <offsets.json>.');
+  }
   const baseExec = overrides.exec ?? createExec();
   const result = await transcribeMedia(input, options, {
     ...overrides,

@@ -178,6 +178,7 @@ export {
   type TrackMetrics,
 } from './sync/audio-dsp.js';
 export {
+  mergeSyncedTranscripts,
   transcribeMedia,
   runTranscribe,
   transcribeResultSchema,
@@ -201,11 +202,17 @@ export {
 } from './stt/env.js';
 export {
   buildCustomCommandArgv,
+  formatMergedTimelineMarkdown,
   formatTranscriptMarkdown,
+  mergeTranscriptsToTimeline,
+  mergedSegmentSchema,
+  mergedTimelineSchema,
   parseImportedTranscript,
   transcriptSchema,
   transcriptSegmentSchema,
   transcriptWordSchema,
+  type MergedSegment,
+  type MergedTimeline,
   type Transcript,
   type TranscriptSegment,
 } from './stt/transcript.js';

@@ -179,11 +179,13 @@ Transcribe an audio/video file (or import `.srt`, `.vtt`, or `.json`) into canon
 and readable `.md`.
 
 ```text
-bayaan transcribe <input> [--provider <name>] [--from <file>] [--name <name>] [--normalize] [--keyterms <list>] [--out <path>]
+bayaan transcribe [input] [--provider <name>] [--from <file>] [--merge <offsets>] [--name <name>] [--normalize] [--keyterms <list>] [--out <path>]
 ```
 
 - Providers: `auto` (default: local `whisper-cli` + model → first configured `.env` key → `BAYAAN_STT_CUSTOM_CMD`),
   `local`, `sarvam`, `deepgram`, `groq`, `openai`, `custom`, `off`.
+- `--merge <offsets>` reads an `offsets.json` from `bayaan sync` plus `.bayaan/transcripts/*.json` and writes a single
+  chronological `merged-timeline.json` + `.md`.
 - Exits `0` cleanly with a setup hint when no STT provider is configured.
 - `--json`: `{ ok, skipped, provider, source, json, markdown, segments, message? }`.
 

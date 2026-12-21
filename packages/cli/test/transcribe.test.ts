@@ -10,6 +10,7 @@ import {
   formatTranscriptMarkdown,
   initProject,
   inspectSttReadiness,
+  mergeSyncedTranscripts,
   parseDotEnv,
   parseImportedTranscript,
   resolveFfmpeg,
@@ -130,4 +131,58 @@ describe('bayaan transcribe & STT readiness (#23)', () => {
     expect(written.segments[0]?.text).toBe('Welcome back');
     expect(written.segments[0]?.words).toHaveLength(2);
   }, 30_000);
+
+  it('merges synced transcripts onto one master clock via --merge offsets.json', async () => {
+    const ws = path.join(workDir, 'merge-ws');
+    const txDir = path.join(ws, '.bayaan', 'transcripts');
+    const syncDir = path.join(ws, '.bayaan', 'sync');
+    mkdirSync(txDir, { recursive: true });
+    mkdirSync(syncDir, { recursive: true });
+
+    writeFileSync(
+      path.join(txDir, 'master.json'),
+      JSON.stringify({
+        source: 'master.mp4',
+        provider: 'test',
+        offsetS: 0,
+        language: 'en',
+        segments: [
+          { start: 0.5, end: 2.0, speaker: '0', text: 'Master opens', words: [] },
+          { start: 10.0, end: 12.0, speaker: '0', text: 'Master closes', words: [] },
+        ],
+      }),
+    );
+    writeFileSync(
+      path.join(txDir, 'pov-two.json'),
+      JSON.stringify({
+        source: 'pov-two.mp4',
+        provider: 'test',
+        offsetS: 0,
+        language: 'en',
+        segments: [{ start: 2.0, end: 4.0, speaker: '1', text: 'POV two reacts', words: [] }],
+      }),
+    );
+    const offsetsPath = path.join(syncDir, 'offsets.json');
+    writeFileSync(
+      offsetsPath,
+      JSON.stringify({
+        master: 'master.mp4',
+        offsets: [{ file: 'pov-two.mp4', offsetSeconds: 3.5 }],
+      }),
+    );
+
+    const merged = await mergeSyncedTranscripts(offsetsPath, { cwd: ws });
+    expect(merged.provider).toBe('merge');
+    expect(merged.segments).toBe(3);
+    const json = JSON.parse(readFileSync(path.join(ws, merged.json!), 'utf8')) as {
+      segments: { track: string; start: number; text: string }[];
+    };
+    expect(json.segments.map((s) => `${s.track}@${s.start}:${s.text}`)).toEqual([
+      'master@0.5:Master opens',
+      'pov-two@5.5:POV two reacts',
+      'master@10:Master closes',
+    ]);
+    const md = readFileSync(path.join(ws, merged.markdown!), 'utf8');
+    expect(md).toContain('**[pov-two:1]** POV two reacts');
+  });
 });

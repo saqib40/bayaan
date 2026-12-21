@@ -63,8 +63,7 @@
     "                                 distinct)",
     "  sync [options] <targets...>    Align multi-POV media files onto a master clock via FFT envelope correlation and",
     "                                 optional transcript anchors",
-    "  transcribe [options] <input>   Transcribe audio/video (or import .srt/.vtt/.json) into canonical",
-    "                                 .bayaan/transcripts/<name>.json + .md",
+    "  transcribe [options] [input]   Transcribe audio/video (or import .srt/.vtt/.json, or --merge synced transcripts)",
     "  zoom [options] <video>         Re-extract one time range at high fps with a motion contact sheet and frame-difference",
     "                                 strip",
     "  analyze [options] <video>      Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats,",
@@ -947,12 +946,12 @@
     },
     {
       "name": "transcribe",
-      "description": "Transcribe audio/video (or import .srt/.vtt/.json) into canonical .bayaan/transcripts/<name>.json + .md",
+      "description": "Transcribe audio/video (or import .srt/.vtt/.json, or --merge synced transcripts)",
       "arguments": [
         {
           "name": "input",
-          "description": "audio or video file (or placeholder path when using --from)",
-          "required": true,
+          "description": "audio or video file (optional when using --merge)",
+          "required": false,
           "variadic": false,
           "default": null,
           "choices": null
@@ -982,6 +981,18 @@
           "default": null,
           "choices": null,
           "description": "import an existing .srt, .vtt, or .json transcript instead of running STT"
+        },
+        {
+          "flags": "--merge <offsets>",
+          "long": "--merge",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "merge synced transcripts using an offsets.json from `bayaan sync`"
         },
         {
           "flags": "--name <name>",
@@ -1033,16 +1044,17 @@
         }
       ],
       "help": [
-        "Usage: bayaan transcribe [options] <input>",
+        "Usage: bayaan transcribe [options] [input]",
         "",
-        "Transcribe audio/video (or import .srt/.vtt/.json) into canonical .bayaan/transcripts/<name>.json + .md",
+        "Transcribe audio/video (or import .srt/.vtt/.json, or --merge synced transcripts)",
         "",
         "Arguments:",
-        "  input              audio or video file (or placeholder path when using --from)",
+        "  input              audio or video file (optional when using --merge)",
         "",
         "Options:",
         "  --provider <name>  STT provider: auto, local, sarvam, deepgram, groq, openai, custom, off",
         "  --from <file>      import an existing .srt, .vtt, or .json transcript instead of running STT",
+        "  --merge <offsets>  merge synced transcripts using an offsets.json from `bayaan sync`",
         "  --name <name>      output transcript name (default: slug of input file name)",
         "  --normalize        apply loudness normalization before transcription (useful for low-gain mics)",
         "  --keyterms <list>  comma-separated prompt/keyterms hint for the STT provider",

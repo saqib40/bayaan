@@ -148,3 +148,70 @@ export function buildCustomCommandArgv(
   if (!command) throw new BayaanError('BAYAAN_STT_CUSTOM_CMD is empty.');
   return { command, args };
 }
+
+export const mergedSegmentSchema = z.object({
+  track: z.string(),
+  start: z.number(),
+  end: z.number(),
+  speaker: z.string().nullable().optional(),
+  text: z.string(),
+});
+
+export const mergedTimelineSchema = z.object({
+  version: z.literal(1),
+  convention: z.literal('master_time = local_time + offsetSeconds'),
+  master: z.string(),
+  tracks: z.array(z.object({ track: z.string(), source: z.string(), offsetSeconds: z.number(), segments: z.number().int() })),
+  segments: z.array(mergedSegmentSchema),
+});
+
+export type MergedSegment = z.infer<typeof mergedSegmentSchema>;
+export type MergedTimeline = z.infer<typeof mergedTimelineSchema>;
+
+/** Combines multiple canonical transcripts onto one master clock using `offsets.json` entries. */
+export function mergeTranscriptsToTimeline(
+  master: string,
+  entries: readonly { track: string; offsetSeconds: number; transcript: Transcript }[],
+): MergedTimeline {
+  const segments: MergedSegment[] = [];
+  const tracks: MergedTimeline['tracks'] = [];
+  for (const entry of entries) {
+    tracks.push({
+      track: entry.track,
+      source: entry.transcript.source,
+      offsetSeconds: entry.offsetSeconds,
+      segments: entry.transcript.segments.length,
+    });
+    for (const seg of entry.transcript.segments) {
+      const start = roundSeconds(Math.max(0, seg.start + entry.offsetSeconds));
+      const end = roundSeconds(Math.max(start, seg.end + entry.offsetSeconds));
+      segments.push({ track: entry.track, start, end, speaker: seg.speaker ?? null, text: seg.text });
+    }
+  }
+  segments.sort((a, b) => a.start - b.start || a.end - b.end || a.track.localeCompare(b.track));
+  return mergedTimelineSchema.parse({
+    version: 1,
+    convention: 'master_time = local_time + offsetSeconds',
+    master,
+    tracks,
+    segments,
+  });
+}
+
+/** Formats a merged multi-POV timeline as compact chronological Markdown. */
+export function formatMergedTimelineMarkdown(timeline: MergedTimeline): string {
+  const lines = [
+    `# Merged Timeline (master: ${timeline.master})`,
+    '',
+    `- Tracks: ${timeline.tracks.length}`,
+    `- Segments: ${timeline.segments.length}`,
+    `- Convention: \`${timeline.convention}\``,
+    '',
+  ];
+  for (const seg of timeline.segments) {
+    const spk = seg.speaker ? `:${seg.speaker}` : '';
+    lines.push(`- \`${formatMmSs(seg.start)}–${formatMmSs(seg.end)}\` **[${seg.track}${spk}]** ${seg.text}`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
