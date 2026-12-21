@@ -11,6 +11,8 @@ import { runDoctor } from './commands/doctor.js';
 import { runInit, type InitOptions } from './commands/init.js';
 import { DEFAULT_INSPECT_COLUMNS, DEFAULT_INSPECT_TILES, runInspect, type InspectOptions } from './commands/inspect.js';
 import { runNew } from './commands/new.js';
+import { runPatch, type PatchOptions } from './commands/patch.js';
+import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
 import { runStart, type StartOptions } from './commands/start.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
@@ -176,6 +178,36 @@ export function createProgram(): Command {
     .option('--install', 'run `npm install` inside the new project directory')
     .action(async (video: string, dir: string | undefined, options: StartOptions, command: Command) => {
       process.exitCode = await runStart(outputFor(command), video, dir, options);
+    });
+
+  program
+    .command('remux-audio')
+    .description('Replace a rendered video audio track losslessly using Remotion WAV output or --audio')
+    .requiredOption('--video <file>', 'existing rendered MP4 video')
+    .requiredOption('--out <file>', 'output MP4 path')
+    .option('--audio <file>', 'use an existing audio file instead of rendering audio from Remotion')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--entry <file>', 'Remotion entry point (default: src/index.ts)')
+    .option('--composition <id>', 'composition id when the project registers several')
+    .option('--loudnorm <lufs>', 'normalize loudness to target LUFS with alimiter level=disabled')
+    .option('--true-peak <dbfs>', 'true peak ceiling in dBFS when using --loudnorm (default: -1.0)')
+    .action(async (options: RemuxAudioOptions, command: Command) => {
+      process.exitCode = await runRemuxAudio(options, outputFor(command));
+    });
+
+  program
+    .command('patch')
+    .description('Re-render and splice one frame range into an existing video without a full re-render')
+    .requiredOption('--video <file>', 'existing rendered MP4 video')
+    .requiredOption('--frames <start-end>', 'inclusive 0-based frame range (e.g. 1734-2093)')
+    .requiredOption('--out <file>', 'output MP4 path')
+    .option('--keep-audio', 'copy the existing audio track losslessly instead of re-rendering audio')
+    .option('--patch-video <file>', 'splice a pre-rendered patch clip covering --frames instead of running Remotion')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option('--entry <file>', 'Remotion entry point (default: src/index.ts)')
+    .option('--composition <id>', 'composition id when the project registers several')
+    .action(async (options: PatchOptions, command: Command) => {
+      process.exitCode = await runPatch(options, outputFor(command));
     });
 
   program

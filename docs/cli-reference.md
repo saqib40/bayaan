@@ -307,6 +307,31 @@ bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <sco
 bayaan start ~/refs/launch.mp4 video --install --yes
 ```
 
+## `bayaan remux-audio`
+
+Replace a rendered video's audio track losslessly using a Remotion WAV render (or `--audio <file>`).
+
+```text
+bayaan remux-audio --video <file> --out <file> [--audio <file>] [--project <dir>] [--entry <file>]
+                   [--composition <id>] [--loudnorm <lufs>] [--true-peak <dbfs>]
+```
+
+- Uses `-c:v copy` and verifies output `frameCount` matches input.
+- With `--loudnorm`, applies `loudnorm` followed by `alimiter=...:level=disabled` so auto-makeup gain never clips true peaks.
+- `--json`: `{ ok, video, out, audioSource, duration, frameCount, inputFrameCount, frameCountMatch, loudnorm, truePeakDbfs, elapsedMs, warnings }`.
+
+## `bayaan patch`
+
+Re-render and frame-accurately splice one inclusive `START-END` range into an existing render without a full re-render.
+
+```text
+bayaan patch --video <file> --frames <start-end> --out <file> [--keep-audio] [--patch-video <file>]
+             [--project <dir>] [--entry <file>] [--composition <id>]
+```
+
+- Supports start (`0-N`), interior (`A-B`), and tail (`N-EOF`) ranges and verifies resolution, fps, and exact output frame count.
+- `--json`: `{ ok, video, out, frames, keepAudio, duration, frameCount, inputFrameCount, frameCountMatch, elapsedMs, warnings }`.
+
 ## `bayaan render-range`
 
 Render only the frames of a Remotion composition needed to sample one time range.

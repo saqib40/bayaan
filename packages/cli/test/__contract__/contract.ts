@@ -8,6 +8,8 @@ import { doctorReportSchema } from '../../src/commands/doctor.js';
 import { initResultSchema } from '../../src/commands/init.js';
 import { inspectResultSchema } from '../../src/commands/inspect.js';
 import { newResultSchema } from '../../src/commands/new.js';
+import { patchResultSchema } from '../../src/commands/patch.js';
+import { remuxAudioResultSchema } from '../../src/commands/remux-audio.js';
 import { startResultSchema } from '../../src/commands/start.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
 import { zoomResultSchema } from '../../src/commands/zoom.js';
@@ -23,6 +25,8 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   inspect: inspectResultSchema,
   new: newResultSchema,
   start: startResultSchema,
+  'remux-audio': remuxAudioResultSchema,
+  patch: patchResultSchema,
   'render-range': renderRangeResultSchema,
   diff: diffResultSchema,
   check: checkResultSchema,

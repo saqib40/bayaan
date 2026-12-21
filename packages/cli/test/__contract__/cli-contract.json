@@ -68,6 +68,8 @@
     "  new [options] [dir]            Scaffold a Remotion project from an analyzed reference or as a blank project",
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
     "                                 step",
+    "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
+    "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
     "  render-range [options]         Render only the frames of a Remotion composition needed to sample one time range",
     "  diff [options]                 Compare one time range of the render against the reference: side-by-side grids,",
     "                                 metrics.json and report.md",
@@ -2846,6 +2848,403 @@
           "nextSteps",
           "warnings",
           "license"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "remux-audio",
+      "description": "Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--video <file>",
+          "long": "--video",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "existing rendered MP4 video"
+        },
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output MP4 path"
+        },
+        {
+          "flags": "--audio <file>",
+          "long": "--audio",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "use an existing audio file instead of rendering audio from Remotion"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Remotion project directory (default: current directory)"
+        },
+        {
+          "flags": "--entry <file>",
+          "long": "--entry",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Remotion entry point (default: src/index.ts)"
+        },
+        {
+          "flags": "--composition <id>",
+          "long": "--composition",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "composition id when the project registers several"
+        },
+        {
+          "flags": "--loudnorm <lufs>",
+          "long": "--loudnorm",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "normalize loudness to target LUFS with alimiter level=disabled"
+        },
+        {
+          "flags": "--true-peak <dbfs>",
+          "long": "--true-peak",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "true peak ceiling in dBFS when using --loudnorm (default: -1.0)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan remux-audio [options]",
+        "",
+        "Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
+        "",
+        "Options:",
+        "  --video <file>      existing rendered MP4 video",
+        "  --out <file>        output MP4 path",
+        "  --audio <file>      use an existing audio file instead of rendering audio from Remotion",
+        "  --project <dir>     Remotion project directory (default: current directory)",
+        "  --entry <file>      Remotion entry point (default: src/index.ts)",
+        "  --composition <id>  composition id when the project registers several",
+        "  --loudnorm <lufs>   normalize loudness to target LUFS with alimiter level=disabled",
+        "  --true-peak <dbfs>  true peak ceiling in dBFS when using --loudnorm (default: -1.0)",
+        "  -h, --help          display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "video": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "audioSource": {
+            "type": "string",
+            "enum": [
+              "file",
+              "remotion"
+            ]
+          },
+          "duration": {
+            "type": "number"
+          },
+          "frameCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inputFrameCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "frameCountMatch": {
+            "type": "boolean"
+          },
+          "loudnorm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "truePeakDbfs": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "elapsedMs": {
+            "type": "number"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "video",
+          "out",
+          "audioSource",
+          "duration",
+          "frameCount",
+          "inputFrameCount",
+          "frameCountMatch",
+          "loudnorm",
+          "truePeakDbfs",
+          "elapsedMs",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "patch",
+      "description": "Re-render and splice one frame range into an existing video without a full re-render",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--video <file>",
+          "long": "--video",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "existing rendered MP4 video"
+        },
+        {
+          "flags": "--frames <start-end>",
+          "long": "--frames",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "inclusive 0-based frame range (e.g. 1734-2093)"
+        },
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output MP4 path"
+        },
+        {
+          "flags": "--keep-audio",
+          "long": "--keep-audio",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "copy the existing audio track losslessly instead of re-rendering audio"
+        },
+        {
+          "flags": "--patch-video <file>",
+          "long": "--patch-video",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "splice a pre-rendered patch clip covering --frames instead of running Remotion"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Remotion project directory (default: current directory)"
+        },
+        {
+          "flags": "--entry <file>",
+          "long": "--entry",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Remotion entry point (default: src/index.ts)"
+        },
+        {
+          "flags": "--composition <id>",
+          "long": "--composition",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "composition id when the project registers several"
+        }
+      ],
+      "help": [
+        "Usage: bayaan patch [options]",
+        "",
+        "Re-render and splice one frame range into an existing video without a full re-render",
+        "",
+        "Options:",
+        "  --video <file>        existing rendered MP4 video",
+        "  --frames <start-end>  inclusive 0-based frame range (e.g. 1734-2093)",
+        "  --out <file>          output MP4 path",
+        "  --keep-audio          copy the existing audio track losslessly instead of re-rendering audio",
+        "  --patch-video <file>  splice a pre-rendered patch clip covering --frames instead of running Remotion",
+        "  --project <dir>       Remotion project directory (default: current directory)",
+        "  --entry <file>        Remotion entry point (default: src/index.ts)",
+        "  --composition <id>    composition id when the project registers several",
+        "  -h, --help            display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "video": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "frames": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "keepAudio": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "frameCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inputFrameCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "frameCountMatch": {
+            "type": "boolean"
+          },
+          "elapsedMs": {
+            "type": "number"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "video",
+          "out",
+          "frames",
+          "keepAudio",
+          "duration",
+          "frameCount",
+          "inputFrameCount",
+          "frameCountMatch",
+          "elapsedMs",
+          "warnings"
         ],
         "additionalProperties": false
       }

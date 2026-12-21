@@ -145,6 +145,30 @@ export {
 } from './media/contact-sheet.js';
 export { parseSubtitles, buildLyricsTimeline, renderLyricsModule, type ParsedCue, type TimelineLyricCue, type VocalPause } from './scaffold/subtitles.js';
 export {
+  remuxAudio,
+  runRemuxAudio,
+  remuxAudioResultSchema,
+  type RemuxAudioOptions,
+  type RemuxAudioResult,
+  type RemuxAudioDeps,
+} from './commands/remux-audio.js';
+export {
+  patchVideo,
+  runPatch,
+  patchResultSchema,
+  type PatchOptions,
+  type PatchResult,
+  type PatchDeps,
+} from './commands/patch.js';
+export {
+  assertCompositionMatchesVideo,
+  buildLoudnormFilter,
+  buildPatchFilterComplex,
+  parseFrameRange,
+  probeExactVideo,
+  type ExactVideoInfo,
+} from './render/splice.js';
+export {
   startProject,
   runStart,
   buildAgentPrompt,
