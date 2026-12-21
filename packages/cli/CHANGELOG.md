@@ -1,5 +1,22 @@
 # bayaan
 
+## 0.4.0
+
+### Minor Changes
+
+- ca87438: Add `bayaan remux-audio` (lossless video copy with Remotion WAV or `--audio` replacement plus `loudnorm` + `alimiter level=disabled`) and `bayaan patch` (frame-accurate start/interior/tail splicing with `--keep-audio` or re-rendered audio) (#15).
+- 8ae331a: Add `ebur128=peak=true` loudness (`I` LUFS, `LRA` LU, true peak dBFS) and clipping/dynamic-range warnings to `bayaan inspect`, with `--no-audio-qc`, `--target-lufs`, and `--max-true-peak` flags (#16).
+- 6e8e6e0: Add pure-JS bitmap timestamp label fallback for `bayaan zoom` and `bayaan inspect` contact sheets when ffmpeg lacks `drawtext`, and report `drawtext` (with `ffmpeg-full` macOS hint) in `bayaan doctor` (#17).
+- de9573b: Add `bayaan compare [refs...]` to aggregate cuts, avg shot duration, BPM, silences, and palette across analyzed references, plus `bayaan new --blank` (with `--fps`, `--width`, `--height`, `--duration`) and `--no-ref-audio` (#18).
+- 466f602: Add `bayaan audit [dir]` for pre-render checks (missing assets, EOF overflows, truncated audio, duplicate clip reuse, overlapping unmuted source audio windows, and `@remotion/*` version drift), and report Remotion version mismatches in `bayaan doctor` (#19).
+- dc9a8e1: Add `--fast-seek` and `--step <seconds>` to `bayaan inspect` for fast input-side keyframe-seek contact sheets on multi-hour raw footage, with automatic temp-file cleanup and bitmap timestamp labels (#20).
+- 3a7c5c1: Add optional `bayaan tracks <files...>` (multi-track OBS profiler labeling `silent`, `duplicate`, and `distinct` streams) and `bayaan sync --master <ref> <targets...> [--transcripts <dir>]` (pure-JS FFT envelope cross-correlation, multi-window drift check, and transcript phrase-anchor false-peak rescue) (#22).
+- fcaf181: Add pluggable `bayaan transcribe` (`--from` `.srt`/`.vtt`/`.json` importer, local `whisper.cpp`, thin REST adapters for Sarvam/Deepgram/Groq/OpenAI, and safe `BAYAAN_STT_CUSTOM_CMD` escape hatch), `.env.example` scaffolding in `bayaan init`, and redacted STT readiness status in `bayaan doctor` (#23).
+
+### Patch Changes
+
+- 74d62c2: Add typography container-fidelity and creator/YouTube naked-text guardrails to `bayaan-brand-remap` and `style-spec-template.md` (#21).
+
 ## 0.3.0
 
 ### Minor Changes
