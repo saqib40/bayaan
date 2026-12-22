@@ -68,6 +68,12 @@ export function generate(root) {
   encode(control('delayed.mp4'), i => wipe(i - 132));
   encode(control('patch.mp4'), i => wipe(i), 'gray', 42);
   encode(control('short.mp4'), i => wipe(i - 120), 'gray', 296);
+  // Quiet bed with short, much louder transients to exercise the limiter after AAC encoding.
+  ffmpeg([
+    '-f', 'lavfi', '-i',
+    'aevalsrc=if(lt(mod(t\\,1)\\,0.01)\\,0.95\\,0.05)*sin(2*PI*880*t):s=48000:d=10',
+    control('pulses.wav'),
+  ]);
   writeFileSync(input('Scene.tsx'), `import { AbsoluteFill, useCurrentFrame } from 'remotion';
 
 export const Scene = () => {

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { grade } from './grade.mjs';
-import { binaries } from './media.mjs';
+import { binaries, measureRemux } from './media.mjs';
 
 // Execute the public CLI as an agent would. Exit 3 is a measurement, not a process failure.
 export function replay(cli, cwd, { inputs, controls }) {
@@ -27,7 +27,8 @@ export function replay(cli, cwd, { inputs, controls }) {
     if (!data.ok || (['check', 'diff'].includes(command) && data.drift !== drift)) {
       throw new Error(`Inconsistent ${command} result and exit code`);
     }
-    const normalized = result.stdout.replaceAll(JSON.stringify(cwd).slice(1, -1), '<project>');
+    const normalized = result.stdout.replaceAll(JSON.stringify(cwd).slice(1, -1), '<project>')
+      .replace(/"elapsedMs": [\d.]+/g, '"elapsedMs": 0');
     calls.push({ command, ms, jsonBytes: Buffer.byteLength(normalized) });
     return data;
   }
@@ -68,5 +69,14 @@ export function replay(cli, cwd, { inputs, controls }) {
   record('repair/decoded-output', decoded.passed, decoded);
   const repaired = diff(out);
   record('repair/no-false-alarm', !repaired.drift, { drift: repaired.drift });
+
+  const mastered = path.join(cwd, 'mastered.mp4');
+  run('remux-audio', '--video', out, '--audio', path.join(controls, 'pulses.wav'),
+    '--out', mastered, '--loudnorm', '-14', '--true-peak', '-1');
+  const { videoUnchanged, duration, peak, lufs } = measureRemux(out, mastered);
+  record('audio/preserve-video', videoUnchanged, { videoUnchanged });
+  record('audio/full-length', Math.abs(duration - 10) < 0.05 && Number.isFinite(lufs), { duration, lufs });
+  record('audio/encoded-loudness', Math.abs(lufs + 14) <= 1.5, { lufs, target: -14 }, false);
+  record('audio/encoded-peak', Number.isFinite(peak) && peak <= -1, { peak, target: -1 }, false);
   return { cases, calls };
 }

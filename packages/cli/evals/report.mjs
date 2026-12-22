@@ -40,8 +40,15 @@ export function markdown({ candidate, base, changes, passed }) {
     `## Editing evaluation: ${passed ? 'required checks passed' : 'required checks failed'}`,
     '', '| Case | Policy | Base | Candidate | Change |', '|---|---|---|---|---|',
     ...changes.map(c => `| ${c.id} | ${c.required ? 'required' : 'observe'} | ${label(c.before)} | ${label(c.passed)} | ${c.change} |`),
-    '', `Advisory observations (${candidate.calls.length} measured replay(s) per build):`,
+    '',
   ];
+  for (const { id, passed, evidence } of candidate.cases) {
+    if (!passed) {
+      const details = JSON.stringify(evidence ?? 'unavailable').replace(/[<>`]/g, '').slice(0, 240);
+      lines.push(`- ${id}: \`${details}\``);
+    }
+  }
+  lines.push('', `Advisory observations (${candidate.calls.length} measured replay(s) per build):`);
   for (const [name, side] of [['Base', base], ['Candidate', candidate]]) {
     if (!side) continue;
     const { cliMs, jsonBytes } = side;

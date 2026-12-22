@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -25,4 +25,24 @@ export function probe(file) {
     '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate,duration',
     '-of', 'json', file,
   ], { timeout: 30_000 })).streams;
+}
+
+export function measureRemux(original, output) {
+  const video = file => ffmpeg(['-i', file, '-map', '0:v:0', '-c:v', 'copy', '-f', 'data', 'pipe:1']);
+  const stream = probe(output).find(s => s.codec_type === 'audio');
+  // Measure the decoded export, not the requested settings echoed by remux-audio.
+  // loudnorm reports its input measurements as JSON independently of Bayaan's inspect parser.
+  const meter = spawnSync(binaries.BAYAAN_FFMPEG, [
+    '-nostdin', '-hide_banner', '-i', output, '-map', '0:a:0',
+    '-af', 'loudnorm=print_format=json', '-f', 'null', '-',
+  ], { encoding: 'utf8', timeout: 30_000 });
+  if (meter.error) throw meter.error;
+  if (meter.status !== 0) throw new Error(`Cannot measure audio: ${meter.stderr}`);
+  const data = JSON.parse(meter.stderr.slice(meter.stderr.lastIndexOf('{')).trim());
+  return {
+    videoUnchanged: video(original).equals(video(output)),
+    duration: Number(stream.duration),
+    lufs: Number(data.input_i),
+    peak: Number(data.input_tp),
+  };
 }
