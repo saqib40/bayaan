@@ -18,6 +18,8 @@
     "eval:fixtures": "node packages/cli/evals/tasks.mjs generate",
     "eval:grade": "node packages/cli/evals/tasks.mjs grade",
     "eval:test": "node --test packages/cli/evals/*.test.mjs",
+    "preeval": "npm run build",
+    "eval": "node packages/cli/evals/run.mjs",
     "bench": "npm run bench --workspace bayaan",
     "bench:corpus": "npm run bench:corpus --workspace bayaan",
     "contract:update": "npm run contract:update --workspace bayaan",
