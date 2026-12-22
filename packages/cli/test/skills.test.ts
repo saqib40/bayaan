@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
 import { describe, expect, it } from 'vitest';
 import { createProgram } from '../src/cli.js';
+import { AGENT_IDS, agentTarget } from '../src/init/agents.js';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../skills');
 const skillNames = readdirSync(skillsDir).filter((entry) => statSync(path.join(skillsDir, entry)).isDirectory());
@@ -128,6 +129,7 @@ const docFiles = [
   'README.md',
   'CONTRIBUTING.md',
   'packages/cli/README.md',
+  'packages/cli/templates/remotion/README.md.tmpl',
   ...markdownFiles(path.join(repoRoot, 'docs')).map((file) => path.relative(repoRoot, file)),
   'examples/README.md',
   ...readdirSync(path.join(repoRoot, 'examples'), { withFileTypes: true })
@@ -146,6 +148,44 @@ function headingAnchors(markdown: string): Set<string> {
 const plannedCommands = new Set(['make']);
 
 describe('docs', () => {
+  it('lists each supported agent target and its installation directory in the README', () => {
+    const rows = readFileSync(path.join(repoRoot, 'README.md'), 'utf8').split('\n').filter(line => line.startsWith('|'));
+    for (const id of AGENT_IDS) {
+      const row = rows.find(line => line.includes(`| \`${id}\``));
+      expect(row, `Missing --agents ${id}`).toContain(`${agentTarget(id).dir}/`);
+    }
+  });
+
+  it('parses the README shell examples, including required arguments, without running their actions', () => {
+    const source = readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+    const examples: Array<{ name: string; args: string[]; options: Record<string, unknown> }> = [];
+    function stub(command: Command) {
+      command.exitOverride().action(() => {
+        examples.push({ name: command.name(), args: command.args, options: command.optsWithGlobals() });
+      });
+      command.commands.forEach(stub);
+    }
+    for (const [, block] of source.matchAll(/```bash\r?\n([\s\S]*?)```/g)) {
+      for (const line of block!.split(/\r?\n/)) {
+        if (!line.startsWith('bayaan ') || line === 'bayaan --version') continue;
+        const cli = createProgram();
+        stub(cli);
+        expect(() => cli.parse(line.split(/\s+/).slice(1), { from: 'user' }), line).not.toThrow();
+      }
+    }
+    // The prompt assumes "ref", and both quickstarts render to out/video.mp4.
+    const example = (name: string) => examples.find(entry => entry.name === name);
+    expect(example('start')).toMatchObject({ args: [expect.any(String), 'video'], options: { name: 'ref', install: true } });
+    expect(example('new')).toMatchObject({
+      args: ['video'], options: { blank: true, width: '1080', height: '1920', duration: '15', fps: '30' },
+    });
+    expect(example('inspect')?.args).toEqual(['out/video.mp4']);
+    const [preview, apply] = examples.filter(entry => entry.name === 'roll');
+    expect(preview?.options).toMatchObject({ fromFrame: 102, toFrame: 90, dryRun: true, json: true });
+    expect(apply?.options.dryRun).toBeUndefined();
+    expect(preview?.options).toEqual({ ...apply?.options, dryRun: true });
+  });
+
   describe.each(docFiles)('%s', (file) => {
     const source = readFileSync(path.join(repoRoot, file), 'utf8');
 

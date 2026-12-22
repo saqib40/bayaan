@@ -12,4 +12,6 @@
 ## Compatibility
 
 <!-- For user-visible changes, include a changeset. For CLI changes, refresh the
-     contract, reference docs and relevant skills. Delete sections that do not apply. -->
+     contract, reference docs and relevant skills. If onboarding or an editing workflow
+     changes, update the root README, mark any unreleased features, run npm run readme:sync
+     and commit both READMEs. Delete sections that do not apply. -->

@@ -37,6 +37,8 @@ Run from the repository root:
 | `npm run eval:test` | Tests the independent grader and comparison policy |
 | `npm run eval` | Builds the CLI and replays synthetic editing workflows |
 | `npm run contract:update` | Regenerates the CLI contract snapshot |
+| `npm run readme:sync` | Generates the npm README from the root README with GitHub links |
+| `npm run readme:check` | Checks the generated copy without writing files (also runs before `npm test`) |
 | `npm run changeset` | Adds a changeset for your change |
 
 CI runs lint, typecheck, build and test on pull requests, type-checks each example, and runs the slow tests
@@ -59,12 +61,22 @@ npm run test:slow                                     # only the slow files, one
 cd packages/cli && npx vitest run test/diff.test.ts    # one file
 ```
 
-Two drift checks guard the docs:
+### Updating the README
+
+Edit the root `README.md`, run `npm run readme:sync`, and commit both READMEs. Do not hand-edit
+`packages/cli/README.md`. Use relative inline Markdown links for repository files, directories
+and images. The generator rewrites them for npm and preserves external links and section anchors.
+
+Keep the quickstarts usable with the published CLI. Check `npm view bayaan@latest version` and
+label examples that need a later release or a source build. If a workflow also appears in the
+generated project, update `packages/cli/templates/remotion/README.md.tmpl` in the same PR.
+
+Checks that guard the docs:
 
 - `test/skills.test.ts` checks every skill's frontmatter and references, and that every `bayaan <command> --flag`
-  written in skills, the READMEs and `docs/` exists in the CLI. It also checks relative links in the READMEs and
-  `docs/`. Update the docs in the same change as a flag. `packages/cli/README.md` (the npm page) is a copy of the
-  root `README.md` with absolute GitHub links; keep the two in sync.
+  written in skills, the READMEs and `docs/` exists in the CLI. It checks relative links, agent targets
+  and parses the README's simple, single-line Bash examples with CLI actions disabled. This does not
+  execute shell commands or establish compatibility with an older release.
 - `test/contract.test.ts` compares the CLI surface (commands, options, defaults, help, exit codes, `--json`
   schemas) with `test/__contract__/cli-contract.json`.
 
