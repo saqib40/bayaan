@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { grade } from './grade.mjs';
 import { binaries, measureRemux } from './media.mjs';
-import { replayRipple } from './ripple.mjs';
+import { replayRipple, replayRoll } from './ripple.mjs';
 
 // Execute the public CLI as an agent would. Exit 3 is a measurement, not a process failure.
 export function replay(cli, cwd, { inputs, controls }) {
@@ -20,10 +20,11 @@ export function replay(cli, cwd, { inputs, controls }) {
     });
     const ms = Math.round(performance.now() - start);
     if (result.error) throw result.error;
-    // Older Commander builds reject the top-level command before producing JSON.
-    // A missing subcommand, invalid option or error inside retime is still a failure.
+    // Only recognize the exact legacy Commander errors. Invalid options and
+    // failures inside an existing timeline command must still abort the run.
     if (command === 'timeline' && result.status === 1 && result.stdout === '' &&
-        result.stderr.trim() === "error: unknown command 'timeline'") {
+        (result.stderr.trim() === "error: unknown command 'timeline'" ||
+          (args[0] === 'roll' && result.stderr.trim() === "error: unknown command 'roll'"))) {
       calls.push({ command, ms, jsonBytes: 0 });
       return null;
     }
@@ -97,5 +98,6 @@ export function replay(cli, cwd, { inputs, controls }) {
   record('audio/encoded-loudness', Math.abs(lufs + 14) <= 1.5, { lufs, target: -14 });
   record('audio/encoded-peak', Number.isFinite(peak) && peak <= -1, { peak, target: -1 });
   replayRipple(path.join(cwd, 'project'), path.join(controls, 'pulses.wav'), run, record);
+  replayRoll(cwd, path.join(controls, 'pulses.wav'), input('montage'), control('shifted'), run, record);
   return { cases, calls };
 }
