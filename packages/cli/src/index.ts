@@ -30,6 +30,8 @@ export { createOutput, type Output } from './output.js';
 export { profileAudio, audioProfileSchema, type AudioProfile } from './audio/profile.js';
 export { searchMusic, musicSearchSchema, type MusicSearch } from './audio/search.js';
 export { buildAudio, audioBuildSchema, audioConfigSchema } from './commands/audio-build.js';
+export { retimeTimeline, retimeResultSchema, type RetimeOptions } from './commands/timeline-retime.js';
+export { planRipple, type RipplePlan } from './timeline/ripple.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
 export {
   initProject,

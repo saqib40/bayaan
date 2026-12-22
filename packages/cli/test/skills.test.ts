@@ -53,7 +53,7 @@ interface Invocation {
 function bayaanInvocations(snippet: string): Invocation[] {
   const invocations: Invocation[] = [];
   for (const segment of snippet.replace(/\s#.*$/, '').split(/&&|\|\||;|\|/)) {
-    const match = /(?:^|[\s(])bayaan\s+((?:(?:audio|music) )?[a-z][a-z-]*)(.*)$/.exec(segment);
+    const match = /(?:^|[\s(])bayaan\s+((?:(?:audio|music|timeline) )?[a-z][a-z-]*)(.*)$/.exec(segment);
     if (!match) continue;
     invocations.push({ command: match[1] as string, flags: [...(match[2] as string).matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)].map((m) => m[1] as string) });
   }
