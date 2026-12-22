@@ -1,5 +1,19 @@
 # bayaan
 
+## 0.5.0
+
+### Minor Changes
+
+- 41fc9f0: Use `bayaan timeline retime` to preview or apply a scene duration change. Later scenes, act boundaries, beats, and linked music, effects and dialogue follow the edit. The command preserves reference ranges and checks the rebuilt audio before replacing project files.
+- 5da3b77: Add `bayaan timeline roll` to move a shared scene cut and rebuild linked audio without changing the total duration, later cuts or beats. `bayaan check` can now suggest a dry run when an isolated mismatch maps to an editable boundary.
+- bae133e: Profile local tracks and build timeline-linked music, procedural effects and a dialogue-aware mix with `audio profile` and `audio build`. Track music credits, audit reference audio and missing or stale licenses, and optionally look up Openverse metadata with `music search`.
+
+### Patch Changes
+
+- eba5ddf: Update the npm README with separate reference and blank project quickstarts, supported agent targets, and a worked timeline repair.
+- fe55c43: Fix `check` and `diff` missing hard cuts between still images. A sustained hold now separates the local motion baselines, so a distant cut cannot hide the timing offset of another cut.
+- 5d9cc2e: Verify true peak and loudness after AAC encoding when mastering with remux-audio. Retry from the source and leave the destination untouched if the peak cannot be verified.
+
 ## 0.4.0
 
 ### Minor Changes
