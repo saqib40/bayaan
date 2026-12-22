@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BayaanError } from '../errors.js';
 import type { AudioTimeline } from './timeline.js';
+import { sourceDurationsSchema } from './voice-alignment.js';
 
 export const RATE = 48000;
 const seconds = z.number().min(0).max(3600);
@@ -18,6 +19,7 @@ export const sectionSchema = z.strictObject({
 });
 export const duckingSchema = z.strictObject({
   under: z.array(z.string().min(1)).min(1),
+  sourceDurations: sourceDurationsSchema.optional(),
   amountDb: z.number().min(-60).max(0).default(-6),
   thresholdDb: z.number().min(-90).max(0).default(-40),
   lowpassHz: cutoff.optional(),

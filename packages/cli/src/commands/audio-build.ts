@@ -6,6 +6,7 @@ import { masterAudio, masterSchema, measurementSchema } from '../audio/master.js
 import { addSection, duckMusic, duckingSchema, planScore, RATE, sectionSchema } from '../audio/score.js';
 import { renderSfx, sfxSchema } from '../audio/sfx.js';
 import { parseAudioTimeline } from '../audio/timeline.js';
+import { voiceAlignment } from '../audio/voice-alignment.js';
 import { BayaanError } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe } from '../ffmpeg/resolve.js';
 import { exec } from '../ffmpeg/run.js';
@@ -128,9 +129,9 @@ export async function buildAudio(configPath = '.bayaan/audio.json', projectDir =
     const mix = new Float32Array(bed.length);
     let ducking;
     if (config.ducking) {
+      const alignment = voiceAlignment(timeline, config.ducking.sourceDurations, RATE);
       for (const voice of voices) {
-        const clip = await decode(tools, temp, voice, samples);
-        for (let i = 0; i < clip.length; i++) mix[i] = mix[i]! + clip[i]!;
+        alignment.add(mix, await decode(tools, temp, voice, alignment.samples));
       }
       ducking = duckMusic(bed, mix, config.ducking);
       if (!ducking.activeSeconds) warnings.push('No voice activity exceeded the ducking threshold.');
