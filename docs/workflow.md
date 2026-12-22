@@ -116,9 +116,11 @@ project themselves.
 4. `bayaan diff --from <s> --to <s>` and open the `grid-NN.jpg` side-by-sides (reference left, render right).
    For frame-by-frame comparison with the zoom frames, `bayaan render-range --from <s> --to <s> --fps 30`.
 5. Name one concrete mismatch ("cut at 6.87 s is 0.40 s late") before changing code.
-6. Fix it at the source: cut timing in `durationInFrames` in `src/timeline.ts` (then shift `from` of every later
-   scene), animation timing or easing in the scene component, missing elements in scene and timeline. Never edit
-   `refRange`: it is the reference truth.
+6. If all later cuts should move, preview a [ripple edit](cli-reference.md#bayaan-timeline-retime):
+   `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Use the new scene length, not a
+   delta. Review the total length and audio, then rerun without `--dry-run`. If later cuts are already
+   correct, adjust only the shared boundary in `src/timeline.ts`. Fix animation timing in the scene
+   component. Never edit `refRange`: it is the reference truth.
 7. `bayaan diff --from <s> --to <s>` again. Under 0.3: back to step 1 for the next window.
 
 Fix cut timing before motion: one late cut makes every later window look wrong. Fix one range at a time and re-run
