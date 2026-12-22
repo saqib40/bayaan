@@ -1,8 +1,10 @@
+<!-- Generated from the root README.md by npm run readme:sync. -->
+
 # Bayaan
 
 [![CI](https://github.com/saqib40/bayaan/actions/workflows/ci.yml/badge.svg)](https://github.com/saqib40/bayaan/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/bayaan.svg)](https://www.npmjs.com/package/bayaan)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/saqib40/bayaan/blob/main/LICENSE)
 
 Turn a reference video into your own Remotion video: analyze it, recreate it 1:1 with your coding agent, measure
 the drift, repair it, then improvise.
@@ -37,8 +39,14 @@ Requires Node.js 20+ and npm (plus Git if installing from source).
 
 ```bash
 npm install --global bayaan
+bayaan --version
 bayaan doctor
 ```
+
+**Check your version.** This README follows `main`. The quickstart works with npm `0.4.0`.
+Timeline editing, `audio profile`, `audio build` and `music search` require `0.5.0` or a
+[build from source](https://github.com/saqib40/bayaan/blob/main/docs/installation.md#install-from-source). If `npm view bayaan@latest version`
+still reports `0.4.x`, use the source build for those features.
 
 Or run without a global install via `npx bayaan doctor`. The package includes all four skills and the bundled
 ffmpeg/ffprobe dependencies. See [installation and troubleshooting](https://github.com/saqib40/bayaan/blob/main/docs/installation.md) for source builds,
@@ -50,15 +58,16 @@ In a folder where you want to create your video project, point `bayaan start` at
 permission to use:
 
 ```bash
-bayaan start /absolute/path/to/reference.mp4 video --install --yes
+bayaan start /absolute/path/to/reference.mp4 video --name ref --install --yes
 cd video
 npx skills add remotion-dev/skills
 ```
 
 Or run each step individually (`bayaan doctor`, `bayaan analyze`, `bayaan new`, `npm install`, `bayaan init`).
 Replace the video path with your own (on Windows, for example, `"C:\Videos\reference.mp4"`). Reference videos must
-be local files. `--yes` installs Bayaan's four skills for all supported agents (pass `--agents claude`,
-`--agents copilot`, `--agents cursor` or `--agents opencode` to choose one), and `npx skills add remotion-dev/skills`
+be local files. `--name ref` fixes the reference name used below. `--yes` skips prompts, installing skills
+for detected agents or the default targets if none are detected. Use `--agents` to choose a target.
+`npx skills add remotion-dev/skills`
 adds the official `remotion-best-practices` skill that Bayaan defers to for Remotion code.
 
 Open `video/` in your coding agent and give it this prompt:
@@ -68,7 +77,8 @@ Open `video/` in your coding agent and give it this prompt:
 > build the scenes. Use check, zoom and diff to repair timing and motion. Stop for review before committing
 > the 1:1 checkpoint or improvising. Keep all reference media local.
 
-Run `npm run dev` in `video/` to preview, and `npm run render` to export the final MP4. The scaffold contains
+Run `npm run dev` in `video/` to preview. Replace or remove the reference audio timing guide in
+`src/Main.tsx` before exporting with `npm run render`. The scaffold contains
 placeholders, not a finished recreation. Once the agent has built the scenes, run `bayaan check`; use the report's
 suggested `zoom` and `diff` commands to repair the worst range. A drift result exits with code 3; that is feedback,
 not an installation failure. Full walkthrough: [docs/workflow.md](https://github.com/saqib40/bayaan/blob/main/docs/workflow.md).
@@ -87,13 +97,12 @@ All ten projects have a full video and source link.
 | **Joona product launch**<br>[![Animated typography introduces Joona and its dictation interface](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/joona-product-launch.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/joona-ad) | **Kerala brand film**<br>[![Kerala photography and typography form a moving design collage](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/kerala-brand-film.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/kerala) |
 | **Bruness-inspired typography**<br>[![Photographic letterforms move across a dark background](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/bruness-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/1-bruness-inspired-ad) | **Viceland-inspired type**<br>[![Bold repeating headlines slide and distort](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/viceland-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/2-viceland-inspired) |
 | **Cafe montage**<br>[![Portrait cafe clips and photographs animate over a white canvas](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/cafe-let-it-rip.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos/remotion-video) | **Cafe Droste loop**<br>[![Nested cafe photographs zoom into one another](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/cafe-droste.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos-2/remotion-recreation) |
-| **Doraemon: Ginny**<br>[![A family scene transitions into a bold editorial layout](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/doraemon-ad.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad) | **Doraemon: Ankit**<br>[![A food scene transitions into a playful editorial layout](https://raw.githubusercontent.com/saqib40/nayaab-ads/blob/main/docs/media/doraemon-ad-2.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad-2) |
+| **Doraemon: Ginny**<br>[![A family scene transitions into a bold editorial layout](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/doraemon-ad.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad) | **Doraemon: Ankit**<br>[![A food scene transitions into a playful editorial layout](https://raw.githubusercontent.com/saqib40/bayaan/main/docs/media/doraemon-ad-2.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad-2) |
 
 Previews are silent loops. The particle preview holds the final four points for two seconds; the full film is
 unchanged. Some full videos contain fast cuts or flashing imagery. Browse the
 [complete video catalog](https://github.com/saqib40/nayaab-ads/blob/main/showcase/README.md), or start with Bayaan's
-[buildable examples](https://github.com/saqib40/bayaan/tree/main/examples).
-[Clip sources and encoding details](https://github.com/saqib40/bayaan/blob/main/docs/media/README.md).
+[buildable examples](https://github.com/saqib40/bayaan/tree/main/examples/). [Clip sources and encoding details](https://github.com/saqib40/bayaan/blob/main/docs/media/README.md).
 
 ## Supported agents
 
@@ -106,6 +115,7 @@ skills to each agent's project skills folder.
 | GitHub Copilot | `copilot` | `.github/skills/` | `.github/copilot-instructions.md`, `.github/` |
 | Cursor (2.4+) | `cursor` | `.cursor/skills/` | `.cursor/`, `.cursorrules` |
 | OpenCode | `opencode` | `.opencode/skills/` | `.opencode/`, `opencode.json(c)` |
+| Codex, Antigravity and other Agent Skills clients | `agents` | `.agents/skills/` | `.agents/`, `.agent/` |
 | Cursor before 2.4 | `cursor-rules` (opt-in) | `.cursor/rules/<name>.mdc` | never auto-detected |
 
 Skills: `bayaan-workflow` (phases and gates), `bayaan-analyze` (style spec), `bayaan-repair-loop` (check → zoom →
@@ -125,8 +135,8 @@ scene length to 105 frames, shift later scenes and beats, and rebuild linked aud
 Use `bayaan audio profile <track> --json` to find energy changes in local music. Map sections and
 effects to scene IDs in `.bayaan/audio.json`, then run `bayaan audio build --json`.
 It writes music and effects stems, a mix with optional dialogue ducking and mastering, and credits.
-See the [audio recipe](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-audio-build). Only the optional
-`bayaan music search` command sends a music query to Openverse.
+See the [audio recipe](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-audio-build). Optional `bayaan music search`
+sends a search query, not your media, to Openverse.
 
 ## Requirements
 
@@ -151,30 +161,29 @@ See the [audio recipe](https://github.com/saqib40/bayaan/blob/main/docs/cli-refe
 - [Design](https://github.com/saqib40/bayaan/blob/main/docs/design/bayaan-v1-design.md): v1 scope and decisions.
 - [Contributing](https://github.com/saqib40/bayaan/blob/main/CONTRIBUTING.md).
 
-Source and issues: <https://github.com/saqib40/bayaan>.
-
 ## Examples
 
-[`examples/`](https://github.com/saqib40/bayaan/tree/main/examples) has two buildable Remotion projects made with this workflow, with the real `check`
+[`examples/`](https://github.com/saqib40/bayaan/tree/main/examples/) has two buildable Remotion projects made with this workflow, with the real `check`
 results before and after repair:
 
-- [`nayaab-brand-launch`](https://github.com/saqib40/bayaan/tree/main/examples/nayaab-brand-launch): 60 s motion-graphics brand launch.
-- [`cafe-photo-montage`](https://github.com/saqib40/bayaan/tree/main/examples/cafe-photo-montage): 15 s vertical photo montage (footage-heavy).
+- [`nayaab-brand-launch`](https://github.com/saqib40/bayaan/tree/main/examples/nayaab-brand-launch/): 60 s motion-graphics brand launch.
+- [`cafe-photo-montage`](https://github.com/saqib40/bayaan/tree/main/examples/cafe-photo-montage/): 15 s vertical photo montage (footage-heavy).
 
 ## Licensing
 
-Bayaan is [MIT](LICENSE). The bundled ffmpeg/ffprobe binaries are GPL builds installed as separate npm packages.
+Bayaan is [MIT](https://github.com/saqib40/bayaan/blob/main/LICENSE). The bundled ffmpeg/ffprobe binaries are GPL builds installed as separate npm packages.
 Projects generated by `bayaan new` use Remotion, which has its own license: free for individuals and companies of
 up to 3 people, a company license otherwise (<https://remotion.dev/license>). Reference videos are third-party
 media and your responsibility: keep them local and never publish them. Details: [docs/licensing.md](https://github.com/saqib40/bayaan/blob/main/docs/licensing.md)
-and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+and [THIRD_PARTY_NOTICES.md](https://github.com/saqib40/bayaan/blob/main/packages/cli/THIRD_PARTY_NOTICES.md).
 
 ## Status
 
-`0.x` release on npm. The CLI surface is covered by a contract snapshot, though breaking changes are still possible
-before 1.0. v1 compares render and reference on a shared 1:1 timeline only. You need a coding agent; Bayaan does
-not generate scenes or call an LLM on its own. Installation and the first Remotion render require network access for
-dependencies and the browser download; video analysis stays local.
+Breaking changes are possible before 1.0. `check` and `diff` compare a render and reference on a shared
+clock. Bayaan does not write the finished scenes for you. Installation and the first Remotion render
+need network access for dependencies and a browser. Reference analysis runs locally by default.
+[Transcription](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-transcribe) can send media to a configured cloud provider;
+use `--provider local` or import subtitles to keep transcription local.
 
 ## Roadmap
 
