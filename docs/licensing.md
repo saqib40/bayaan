@@ -49,3 +49,23 @@ Reference videos are third-party works. Using one with Bayaan is your responsibi
 - Take pacing, cuts and motion as inspiration; do not reuse the reference's footage, logos, characters or copy.
 
 The [workflow guide](workflow.md#copyright-and-ethics) covers this in practice.
+
+## Music licensing
+
+Search metadata is not proof of permission. Keep a copy of the terms, check that editing and the intended
+distribution are allowed, and supply the required credit in the [audio recipe](cli-reference.md#bayaan-audio-build).
+Check `.bayaan/CREDITS.md` before publishing. A matching hash only identifies a file, not its rights.
+
+For music used directly in Remotion, add an entry to the `tracks` array in `.bayaan/audio-licenses.json`
+with the project-relative `file`, lowercase hex `sha256`, `title`, `artist`, `sourceUrl`, `license`
+and `creditLine`. The builder retains those entries and omits stale credits with a warning.
+
+If the rights holder publishes CC BY terms in a video description and permits retrieval, you can archive
+the metadata and description separately. Bayaan does not invoke this optional tool:
+
+```bash
+yt-dlp --no-playlist --skip-download --write-info-json --write-description -o "work/music/%(id)s.%(ext)s" "<official-url>"
+```
+
+Do not combine this with `--print` (simulation can suppress writes). Confirm both files exist and
+review the description for attribution requirements. Keep the evidence local.

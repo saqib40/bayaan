@@ -104,7 +104,8 @@ source-preview updates do not themselves authorize an npm release.
 ## Conventions
 
 - TypeScript, ESM, Node 20+. Run ffmpeg and Remotion with argument arrays, never through a shell.
-- No network calls at runtime and no telemetry.
+- Keep local workflows offline. Network access must be explicit (e.g. `music search` sends the query to
+  Openverse); never send media for music discovery. No telemetry.
 - Never commit reference media, renders or large binaries. Example projects carry only their small JSON.
 - Docs are US English, concise and factual.
 
