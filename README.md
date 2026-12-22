@@ -14,7 +14,7 @@ Your agent writes the scenes and makes creative decisions. Remotion renders the 
 Bayaan uses FFmpeg to analyze and process the media, and returns structured JSON your agent can act on.
 There's no built-in coding agent or required model API key.
 
-[Quickstart](#quickstart) · [Editing tasks](#what-to-ask-your-agent) · [Examples](examples/) · [CLI reference](docs/cli-reference.md)
+[Quickstart](#quickstart) · [Repair a cut](#repair-one-late-cut) · [Examples](#examples) · [CLI reference](docs/cli-reference.md)
 
 ## Install
 
@@ -100,26 +100,82 @@ Resolve audit errors before rendering. Read the inspection warnings and watch th
   Run `audit` on the project, `inspect` on the render and `audit --check-captions` with a configured
   speech provider when the project has caption cues.
 
-## In motion
+## Repair one late cut
 
-Short excerpts from projects built with the Remotion + ffmpeg workflow behind Bayaan. These earlier projects
-inspired the toolkit; they are not one-command Bayaan outputs.
+> The first cut feels late. Match the reference without shifting the second cut or the end of the video.
 
-Click any preview to open its full MP4 on GitHub, then use **Download raw file** to watch it locally.
-All ten projects have a full video and source link.
+In our 10-second test montage, `bayaan check --json` finds the first cut at **3.40 s instead of
+3.00 s**. The second cut is correct at 6.00 s. A ripple would move both, so the agent needs a
+[roll edit](docs/cli-reference.md#bayaan-timeline-roll) (0.5.0+).
+
+At the project's 30 fps, that's frame 102 → 90. Use the project frame rate, not the `check`
+sampling rate. From the project folder, preview the change:
+
+```bash
+bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json
+```
+
+Check the two scene IDs, `delta: -12`, `newDuration: 300` and any audio warnings. If they
+match the intended edit, apply it and compare the updated project to the reference:
+
+```bash
+bayaan timeline roll --from-frame 102 --to-frame 90 --json
+bayaan diff --from 2.8 --to 3.6 --json
+bayaan check --json
+```
+
+The first scene loses 12 frames and the second gains 12. The next cut stays at frame 180.
+The [automated replay](docs/performance-testing.md#roll-edit-ripple-edit-and-unsupported-builds)
+checks the saved timeline and decodes the rebuilt audio: the music now starts at 3 s,
+the sound effect stays at 6 s and the mix still lasts 10 s.
+
+**Want later cuts to move too?** Preview a [ripple edit](docs/cli-reference.md#bayaan-timeline-retime)
+with `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Here `105` is the
+new scene length, not a frame offset.
+
+## For coding agents
+
+- Run `bayaan --help` to discover commands and `bayaan diff --help` for options. Use `--json`
+  for one result on stdout. Read `warnings` even on success.
+- `check` ranks drift against a reference. Follow `top[].next` for `zoom`, `diff` and, when the
+  timeline confirms an isolated mismatch, a roll preview. Exit `3` means drift, not a crash.
+  `0` means success, `1` an error and `2` a missing dependency. [Exit codes](docs/cli-reference.md#exit-codes)
+- Edit scene timing in `src/timeline.ts`. Preserve `refRange` and preview timeline edits before
+  applying them. For linked music and effects, run `bayaan audio profile song.wav --json`, write
+  `.bayaan/audio.json` and run `bayaan audio build --json` (0.5.0+). Timeline edits rebuild the mix.
+- Recheck the changed range and then the full project. If using `--render`, regenerate the file
+  first. A low drift score measures structural similarity, not creative quality.
+
+## Examples
+
+Two [buildable Remotion projects](examples/) include the briefs and before/after `check` results:
+
+- [Nayaab brand launch](examples/nayaab-brand-launch/) — four repairs bring a 60-second motion graphics piece under the drift threshold.
+- [Cafe photo montage](examples/cafe-photo-montage/) — zooming reveals a 0.10-second cut error in a vertical edit.
+
+### In motion
+
+These silent previews come from earlier projects that inspired Bayaan, not one-command outputs.
+Click a preview for the full MP4 on GitHub, then choose **Download raw file**. Some videos
+contain fast cuts or flashing imagery.
 
 | Preview | Preview |
 |---|---|
 | **Nayaab brand launch**<br>[![Geometric circles become a moving ribbon](docs/media/nayaab-brand-launch.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-brand-launch.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-brand-launch.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-2) | **Nayaab type and particles**<br>[![A particle crowd resolves into four connected points](docs/media/nayaab-kinetic-type.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-type-particles.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/nayaab-type-particles.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/nayaab-ad-1) |
+
+<details>
+<summary>Eight more previews and project sources</summary>
+
+| Preview | Preview |
+|---|---|
 | **Joona product launch**<br>[![Animated typography introduces Joona and its dictation interface](docs/media/joona-product-launch.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/joona-product-launch.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/joona-ad) | **Kerala brand film**<br>[![Kerala photography and typography form a moving design collage](docs/media/kerala-brand-film.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/kerala-brand-film.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/kerala) |
 | **Bruness-inspired typography**<br>[![Photographic letterforms move across a dark background](docs/media/bruness-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/bruness-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/1-bruness-inspired-ad) | **Viceland-inspired type**<br>[![Bold repeating headlines slide and distort](docs/media/viceland-inspired.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/viceland-inspired.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/2-viceland-inspired) |
 | **Cafe montage**<br>[![Portrait cafe clips and photographs animate over a white canvas](docs/media/cafe-let-it-rip.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-let-it-rip.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos/remotion-video) | **Cafe Droste loop**<br>[![Nested cafe photographs zoom into one another](docs/media/cafe-droste.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/cafe-droste.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/chayoos-2/remotion-recreation) |
 | **Doraemon: Ginny**<br>[![A family scene transitions into a bold editorial layout](docs/media/doraemon-ad.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad) | **Doraemon: Ankit**<br>[![A food scene transitions into a playful editorial layout](docs/media/doraemon-ad-2.gif)](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4)<br>[Full video](https://github.com/saqib40/nayaab-ads/blob/main/showcase/videos/doraemon-ad-2.mp4) / [Source](https://github.com/saqib40/nayaab-ads/tree/main/doraemon-ad-2) |
 
-Previews are silent loops. The particle preview holds the final four points for two seconds; the full film is
-unchanged. Some full videos contain fast cuts or flashing imagery. Browse the
-[complete video catalog](https://github.com/saqib40/nayaab-ads/blob/main/showcase/README.md), or start with Bayaan's
-[buildable examples](examples/). [Clip sources and encoding details](docs/media/README.md).
+</details>
+
+[Complete video catalog](https://github.com/saqib40/nayaab-ads/blob/main/showcase/README.md) · [Clip sources and encoding details](docs/media/README.md)
 
 ## Supported agents
 
@@ -140,33 +196,23 @@ Skills: `bayaan-workflow` (phases and gates), `bayaan-analyze` (style spec), `ba
 fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer to the official
 `remotion-best-practices` skill.
 
-## Timeline and audio editing
+## How changes are evaluated
 
-If the next cut is already correct, preview a [roll edit](docs/cli-reference.md#bayaan-timeline-roll):
-`bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`. This moves one cut,
-rebuilds linked audio and keeps the total length fixed. Omit `--dry-run` to apply.
+On each pull request, CI runs the base and proposed CLI on the same synthetic media.
+It checks saved project files, decoded frames, audio timing and encoded loudness. When the grader
+changes, the previous suite also runs against the candidate. For example, the
+[roll edit evaluation](https://github.com/saqib40/bayaan/actions/runs/51048239474)
+preserved 15 passing cases and added three: preview, timeline and audio.
 
-Preview a [ripple edit](docs/cli-reference.md#bayaan-timeline-retime) with
-`bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Omit `--dry-run` to set the
-scene length to 105 frames, shift later scenes and beats, and rebuild linked audio.
-
-Use `bayaan audio profile <track> --json` to find energy changes in local music. Map sections and
-effects to scene IDs in `.bayaan/audio.json`, then run `bayaan audio build --json`.
-It writes music and effects stems, a mix with optional dialogue ducking and mastering, and credits.
-See the [audio recipe](docs/cli-reference.md#bayaan-audio-build). Optional `bayaan music search`
-sends a search query, not your media, to Openverse.
+Run `npm run eval` from a source checkout after `npm ci`. These are scripted checks, not proof
+that an agent makes better creative decisions. [Evaluation guide](docs/performance-testing.md) ·
+[Paired agent trials](docs/agent-experiments.md)
 
 ## Requirements
 
-- **Node.js 20+.**
-- **ffmpeg/ffprobe:** bundled through npm for Windows (x64), macOS (x64, arm64) and Linux (x64, arm64), so no manual
-  install is needed. Bayaan uses, in order: `BAYAAN_FFMPEG` / `BAYAAN_FFPROBE`, a system ffmpeg on `PATH` that has
-  the required filters, then the bundled binaries. `bayaan doctor` shows which one is in use.
-  - The bundled ffmpeg is an older static build (4.1–4.4). Prefer a current system ffmpeg, especially for untrusted media.
-  - **Windows on ARM** (native arm64 Node) has no bundled binary: install ffmpeg or set `BAYAAN_FFMPEG` and
-    `BAYAAN_FFPROBE`.
-  - Do not install with `--omit=optional`: the bundled binaries are optional dependencies.
-- **Remotion** is installed by `npm install` inside the project `bayaan new` creates, not with Bayaan.
+Node.js 20+ and npm. FFmpeg and ffprobe are bundled as optional dependencies on Windows x64,
+macOS and Linux x64/arm64. Use a current system FFmpeg for untrusted media; native Windows
+ARM64 needs system tools. Remotion installs inside the project. See [platform notes](docs/installation.md#platforms).
 
 ## Documentation
 
@@ -178,14 +224,6 @@ sends a search query, not your media, to Openverse.
 - [Performance & evaluation](docs/performance-testing.md): signal calibration, runtime benchmarks and agent evals.
 - [Design](docs/design/bayaan-v1-design.md): v1 scope and decisions.
 - [Contributing](CONTRIBUTING.md).
-
-## Examples
-
-[`examples/`](examples/) has two buildable Remotion projects made with this workflow, with the real `check`
-results before and after repair:
-
-- [`nayaab-brand-launch`](examples/nayaab-brand-launch/): 60 s motion-graphics brand launch.
-- [`cafe-photo-montage`](examples/cafe-photo-montage/): 15 s vertical photo montage (footage-heavy).
 
 ## Licensing
 
@@ -203,4 +241,5 @@ need network access for dependencies and a browser. Reference analysis runs loca
 [Transcription](docs/cli-reference.md#bayaan-transcribe) can send media to a configured cloud provider;
 use `--provider local` or import subtitles to keep transcription local.
 
-Bayaan has no telemetry. Your coding agent has its own data settings; check them before sharing media.
+Optional `bayaan music search` sends the query, not your media, to Openverse. Bayaan has no
+telemetry. Your coding agent has its own data settings; check them before sharing media.
