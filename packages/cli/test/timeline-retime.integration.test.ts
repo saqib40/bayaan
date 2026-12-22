@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { buildAudio } from '../src/commands/audio-build.js';
-import { retimeResultSchema, retimeTimeline } from '../src/commands/timeline-retime.js';
+import { retimeResultSchema, retimeTimeline, rollResultSchema, rollTimeline } from '../src/commands/timeline-retime.js';
 import { resolveFfmpeg } from '../src/ffmpeg/resolve.js';
 import { exec } from '../src/ffmpeg/run.js';
 
@@ -86,6 +86,46 @@ it('previews without writing, ripples music, SFX and dialogue, and reproduces th
   expect(readFileSync(file('public/audio/vo_1.wav')).equals(voice)).toBe(true);
   expect(read(timeline)).toBe(source);
 }, 30000);
+
+it('rolls only the selected cut and its tick while dialogue and the later music stay fixed', async () => {
+  await audio();
+  const args = [path.resolve('dist/cli.js'), 'timeline', 'roll', '--from-frame', '30', '--to-frame', '24', '--json'];
+  const preview = await exec(process.execPath, [...args, '--dry-run'], { cwd: root });
+  expect(preview.exitCode, preview.stderr || preview.stdout).toBe(0);
+  const plan = rollResultSchema.parse(JSON.parse(preview.stdout));
+  expect(plan).toMatchObject({
+    dryRun: true, scene: 'open', nextScene: 'talk', fromFrame: 30, toFrame: 24,
+    oldDuration: 90, newDuration: 90, delta: -6, audio: { samples: 144000 },
+  });
+  expect(read(timeline)).toBe(source);
+  expect(readdirSync(file('public/audio'))).toEqual(['vo_1.wav']);
+  expect(readdirSync(file('.bayaan'))).toEqual(['audio.json']);
+  const apply = await exec(process.execPath, args, { cwd: root });
+  expect(apply.exitCode, apply.stderr || apply.stdout).toBe(0);
+  expect(JSON.parse(apply.stdout)).toEqual({ ...plan, dryRun: false });
+  expect(read(timeline)).toContain('id: "talk", from: 24, durationInFrames: 36, refRange: [1, 2]');
+  expect(read(config)).toBe(JSON.stringify(recipe));
+  expect((await samples('sfx_stem')).findIndex(n => n !== 0)).toBe(38400);
+  expect((await samples('score_bed')).findIndex(n => n !== 0)).toBe(96001);
+  const mix = await samples('mix');
+  expect(mix[59999]).toBe(0);
+  expect(mix[60000]).toBeGreaterThan(1000);
+  expect(await rollTimeline({ project: root, fromFrame: 24, toFrame: 24 })).toMatchObject({ files: [], audio: null });
+  await expect(rollTimeline({ project: root, fromFrame: 30, toFrame: 24 })).rejects.toThrow(/No shared/);
+}, 30000);
+
+it('refuses to move a prior ripple voice splice or publish a failed audio rebuild', async () => {
+  await audio();
+  await retimeTimeline(options());
+  const args = { project: root, fromFrame: 45, toFrame: 40 };
+  const edited = read(timeline);
+  const mix = readFileSync(file('public/audio/mix.wav'));
+  await expect(rollTimeline(args)).rejects.toThrow(/voice splice/);
+  rmSync(file('song.wav'));
+  await expect(rollTimeline({ ...args, fromFrame: 75, toFrame: 70 })).rejects.toThrow(/song.wav/);
+  expect(read(timeline)).toBe(edited);
+  expect(readFileSync(file('public/audio/mix.wav')).equals(mix)).toBe(true);
+});
 
 it('keeps the entire project intact when a lengthened scene runs past the song', async () => {
   await audio();

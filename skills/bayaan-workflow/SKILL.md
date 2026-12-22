@@ -61,7 +61,7 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 3. Add `music.license` with verified `title`, `artist`, `sourceUrl`, `license` and `creditLine`.
    Map other scenes by ID; gaps are silent. For voice stems aligned to frame zero under `public/audio/`,
    add `"ducking": {"under": ["vo_*"], "amountDb": -6}`. This includes the voices in the mix.
-4. Run `bayaan audio build --json` when the recipe or sources change. Ripple edits rebuild it
+4. Run `bayaan audio build --json` when the recipe or sources change. Ripple and roll edits rebuild it
    automatically. Check `warnings`, `measured` and
    `.bayaan/CREDITS.md`. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`;
    remove duplicate voices and stems. Run `bayaan audit --json` and resolve license warnings.
@@ -85,9 +85,11 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 - `refRange` is the reference truth: do not edit it to make a diff pass. For a duration change,
   preview `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json` using the actual
   scene ID and **new total scene length**. Check `changes`, `newDuration`, `removedBeats` and
-  `warnings`. If later cuts should all move, rerun without `--dry-run`. If only the shared boundary
-  of two scenes should move, this is not a ripple edit.
-- The command moves later scenes, acts and beats and rebuilds `.bayaan/audio.json` (or pass `--config`).
+  `warnings`. If later cuts should all move, rerun without `--dry-run`.
+- If only one cut should move, preview `bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`
+  instead. Use absolute current and target cut frames at project FPS. Check both IDs and confirm
+  `newDuration` equals `oldDuration`, then rerun without `--dry-run`. Beats and later cuts stay fixed.
+- Both commands rebuild linked audio from `.bayaan/audio.json` (or pass `--config`).
   Keep any `ducking.sourceDurations` changes with the timeline. Recheck dialogue, captions, hard-coded
   offsets and source lengths around the cut. Run `bayaan audit --json` and re-render the changed video.
 - Work in reference order, one scene at a time. Each `src/scenes/SceneNN.tsx` stub names its reference

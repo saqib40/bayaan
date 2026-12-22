@@ -16,7 +16,7 @@ import { patchResultSchema } from '../../src/commands/patch.js';
 import { remuxAudioResultSchema } from '../../src/commands/remux-audio.js';
 import { startResultSchema } from '../../src/commands/start.js';
 import { syncResultSchema } from '../../src/commands/sync.js';
-import { retimeResultSchema } from '../../src/commands/timeline-retime.js';
+import { retimeResultSchema, rollResultSchema } from '../../src/commands/timeline-retime.js';
 import { tracksResultSchema } from '../../src/commands/tracks.js';
 import { transcribeResultSchema } from '../../src/commands/transcribe.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
@@ -30,6 +30,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   zoom: zoomResultSchema,
   analyze: analyzeResultSchema,
   'timeline retime': retimeResultSchema,
+  'timeline roll': rollResultSchema,
   'audio profile': audioProfileSchema,
   'audio build': audioBuildSchema,
   'music search': musicSearchSchema,

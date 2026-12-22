@@ -1,17 +1,20 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { projectFile } from '../audio/licenses.js';
+import { parseTimelineSource } from '../audio/timeline.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
 import { roundSeconds } from '../media/time.js';
 import type { Output } from '../output.js';
 import { displayPath, workspaceRoot } from '../workspace.js';
 import { parseZoomNumber } from '../zoom/range.js';
-import { focusRange, measure, nextCommands, prepareSources, workspaceFor, type CompareDeps, type SourceOptions } from '../diff/compare.js';
+import { focusRange, measure, nextCommands, prepareSources, shellQuote, workspaceFor, type CompareDeps, type SourceOptions } from '../diff/compare.js';
 import type { CutEvent } from '../diff/cuts.js';
 import { findHints, type Hint } from '../diff/hints.js';
 import {
   DEFAULT_CHECK_THRESHOLD,
   DEFAULT_WEIGHTS,
+  cutsIn,
   distinctWindows,
   rankWindows,
   scoreWindow,
@@ -21,6 +24,7 @@ import {
   type WindowScore,
 } from '../diff/metrics.js';
 import { renderCheckReport } from '../diff/report.js';
+import { planRoll } from '../timeline/ripple.js';
 import { DEFAULT_DIFF_FPS, parseFps, parseThreshold, seriesRows, type SeriesRow } from './diff.js';
 
 export const DEFAULT_CHECK_WINDOW = 2;
@@ -36,6 +40,27 @@ export interface CheckOptions extends SourceOptions {
 }
 
 export type CheckWindow = RankedWindow & { hints: Hint[]; next: string[] };
+
+/** A detected transition need not be a scene edge. Offer a preview only for an
+ * isolated mismatch confirmed against the project's actual frame clock. */
+async function suggestRoll(top: CheckWindow[], cuts: CutEvent[], workspace: string, project?: string) {
+  const window = top.find(w => w.hints[0]?.kind === 'cut');
+  if (!window) return;
+  const [cut, other] = cutsIn(cuts, window.from, window.to).filter(c => c.penalty > 0);
+  if (!cut || other || cut.status !== 'matched' || cut.render === null || cut.ref === null) return;
+  const i = cuts.indexOf(cut);
+  if ((i > 0 && cuts[i - 1]?.penalty !== 0) || cuts[i + 1]?.penalty !== 0) return;
+  try {
+    const source = await readFile(projectFile(workspace, 'src/timeline.ts'), 'utf8');
+    const { fps } = parseTimelineSource(source);
+    const plan = planRoll(source, Math.round(cut.render * fps), Math.round(cut.ref * fps));
+    if (!plan.delta) return;
+    const flag = project === undefined ? '' : ` --project ${shellQuote(project)}`;
+    window.next.push(`bayaan timeline roll --from-frame ${plan.fromFrame} --to-frame ${plan.toFrame}${flag} --dry-run --json`);
+  } catch {
+    // Checking a video never requires a readable or editable Bayaan timeline.
+  }
+}
 
 export interface CheckMetrics {
   version: 1;
@@ -109,6 +134,7 @@ export async function checkVideo(options: CheckOptions, output: Output, override
       next: nextCommands(focusRange(window, signals.cuts, signals), rel(sources.reference.video), options, DEFAULT_DIFF_FPS),
     }));
   const score = ranked[0]?.score ?? 0;
+  if (score > threshold) await suggestRoll(top.filter(w => w.score > threshold), signals.cuts, sources.workspace, options.project);
   const overThreshold = ranked.filter((w) => w.score > threshold).length;
 
   const files = { metrics: path.join(outDir, 'metrics.json'), report: path.join(outDir, 'report.md') };
@@ -173,6 +199,8 @@ export async function runCheck(options: CheckOptions, output: Output, overrides:
   }
   output.info(`  report:  ${displayPath(result.files.report, cwd)}`);
   output.info(`  metrics: ${displayPath(result.files.metrics, cwd)}`);
-  if (result.drift && result.top[0]) output.info(`  next:    ${result.top[0].next[1]}`);
+  if (result.drift && result.top[0]) {
+    for (const command of result.top[0].next.slice(1)) output.info(`  next:    ${command}`);
+  }
   return result.drift ? ExitCode.DriftAboveThreshold : ExitCode.Ok;
 }

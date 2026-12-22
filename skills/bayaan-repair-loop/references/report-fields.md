@@ -28,14 +28,16 @@ Correlation near 1 = curves rise and fall together; near 0 or negative = rhythm 
 
 Ranked table: rank, range, score (⚠ = over threshold), per-component scores and the main issue.
 In `check`, each listed window also has hints and `next:` lines with a padded zoom command and a diff
-command for that window. Use them as given.
+command for that window. A third command can preview a roll at a verified scene edge. Previewing
+does not edit the timeline. Regenerate any saved render before checking the applied edit.
 
 ## Hints
 
 Concrete, numeric, ranked. Examples and what to do:
 
 - "Cut at 6.87s in reference is 0.40s late in render (render cut at 7.27s) - shorten the scene before it by
-  0.40s." Reduce that scene's `durationInFrames` by `0.40 × fps` frames and shift later `from` values.
+  0.40s." If later cuts match, use `timeline roll` to move just this cut. Use `timeline retime`
+  only when all later cuts should also move.
 - "Reference cut at Xs has no matching cut in the render" - a scene is missing or merged; zoom to see it.
 - "Render has an extra cut at Xs" - a scene is split or a boundary is in the wrong place.
 - "Render has much less motion A-B" - your scene holds still or finishes early; zoom and match duration and easing.

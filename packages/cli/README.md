@@ -114,6 +114,10 @@ fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer
 
 ## Timeline and audio editing
 
+If the next cut is already correct, preview a [roll edit](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-timeline-roll):
+`bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`. This moves one cut,
+rebuilds linked audio and keeps the total length fixed. Omit `--dry-run` to apply.
+
 Preview a [ripple edit](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-timeline-retime) with
 `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Omit `--dry-run` to set the
 scene length to 105 frames, shift later scenes and beats, and rebuild linked audio.

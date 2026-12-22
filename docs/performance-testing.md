@@ -37,7 +37,20 @@ specific miss became a pass under the same rules. Unchanged passes mean no detec
 not improvement. A crashed CLI, incompatible suite or inconsistent repeat is inconclusive and
 fails the job. Make `Editing evaluation` a required check in repository rules to enforce merging.
 
-### Ripple edit and unsupported builds
+### Roll edit, ripple edit and unsupported builds
+
+The [timeline replay](../packages/cli/evals/ripple.mjs) pairs the delayed montage with
+a 300-frame project whose first scene ends at frame 102. Three required checks exercise
+the repair without shifting the correctly timed second cut:
+
+- `roll/preview` requires `check` to suggest a dry run from frame 102 to 90. The replay
+  invokes known arguments (never shell output), checks that the preview leaves the timeline
+  and audio untouched, and compares the preview with the applied result.
+- `roll/timeline` independently parses the saved timeline. The scenes must start at 0, 90
+  and 180, the intro act must end at 90, and the total, beats and reference ranges must not move.
+- `roll/audio` decodes the stems and mix. Music must fill samples `[144000, 288000)`
+  starting on a zero crossing. The pop still starts at 288000. All three files must run
+  for 480,000 samples per channel at 48 kHz and the mix must match its stems.
 
 The [ripple replay](../packages/cli/evals/ripple.mjs) adds a local copy of the synthetic
 pulse track and an audio recipe to the generated 30 fps montage. It runs
@@ -51,8 +64,9 @@ a separate audio build. Two required checks inspect the files independently of t
   48 kHz (10.5 seconds). Music fills scene02, samples `[168000, 312000)` starting on a zero
   crossing. A 100 ms pop starts at sample 312000 in scene03. The mix must match the stems.
 
-An older CLI reporting `unknown command 'timeline'` (exit 1, empty stdout) records two
-required misses with `unsupported: true` in the report. An unsupported candidate still fails.
+An older CLI reporting `unknown command 'timeline'` or, for the roll command only,
+`unknown command 'roll'` (exit 1, empty stdout) records the affected checks as required
+misses with `unsupported: true` in the report. An unsupported candidate still fails.
 If the candidate passes, the summary reports `added` rather than `fixed` for this new
 capability. Other command errors still invalidate the run. Advisory totals include
 the rejected call on the old build and the full edit and audio rebuild on the new one;
