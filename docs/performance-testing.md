@@ -23,8 +23,10 @@ without a PR are candidate-only, not comparisons.
   LUFS and a −1 dBTP ceiling on the transient-heavy AAC export from the
   [issue #25](https://github.com/saqib40/bayaan/issues/25) regression. Retime the montage
   and verify the saved timeline and rebuilt audio as described below.
-- **Observe:** diagnose the exact 12-frame cut delay. Promote a case to required
-  after a fix is repeatable and paired with a clean control. Do not lower a target to pass.
+- **Required montage controls:** `check` must report the first cut at 3.00 → 3.40 s
+  (+12 frames at 30 fps), flag drift and lead with a cut hint. The second cut must stay at
+  6.00 s. On the aligned montage it must match both cuts with zero offset and no drift.
+  An empty cut list fails both cases.
 - **Advisory:** elapsed CLI time and normalized JSON bytes. These are not agent token counts,
   editing time or evidence of a better video.
 
