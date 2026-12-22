@@ -34,6 +34,25 @@ include deliberate stillness. Negative controls include wrong timing, wrong asse
 four frames short. Require the correct frame count independently of similarity over the shared
 range. Reject missing evidence; never interpret an unavailable check as a pass.
 
+## Reproducing the controlled tasks
+
+From the repository root after `npm ci`, run `npm run eval:test` to test the evaluator and
+`npm run eval:fixtures` to generate a fresh ignored directory. Retain the original `inputs`
+directory for grading; copy only the relevant MP4 and, for montage, the PNGs or, for repair,
+`Scene.tsx` into the trial. Keep `controls` private. Mount `Scene` in a 300-frame composition.
+
+```sh
+npm run eval:grade -- typography /path/to/out.mp4
+npm run eval:grade -- montage /path/to/out.mp4 /path/to/inputs
+npm run eval:grade -- repair /path/to/out.mp4
+```
+
+Exit zero means only that the **media** checks passed. The grader uses bundled ffprobe for
+format and duration (1 ms tolerance) and ffmpeg to decode all frames without resampling.
+Typography bounds have 5 px tolerance and a foreground-area check, not OCR. Montage allows
+mean absolute RGB error up to 12/255 per frame. The wipe permits a 2 px edge band and at
+most 180 outlier pixels per frame. These are synthetic controls, not universal quality rules.
+
 ## Manual run protocol
 
 1. Record fixture version and hashes, prompt, OS, Node, browser, ffmpeg, Remotion lockfile,
