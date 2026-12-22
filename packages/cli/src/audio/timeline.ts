@@ -6,12 +6,27 @@ export interface AudioTimeline {
   ranges: Map<string, { from: number; durationInFrames: number }>;
 }
 
+/** Offsets are into the original source, excluding surrounding trivia. */
+export interface TimelineNumber {
+  value: number;
+  start: number;
+  end: number;
+  comma?: number;
+}
+
+interface TimelineRange {
+  kind: 'scene' | 'act';
+  from: TimelineNumber;
+  durationInFrames: TimelineNumber;
+}
+
 // Only the scaffold's literal subset is data. Never load the project's modules,
 // including for type information. Keep strings/comments opaque when finding exports.
-function tokenize(source: string): string[] {
+function tokenize(source: string) {
   if (source.length > 2_000_000) throw new BayaanError('timeline.ts is too large');
   const token = /\s+|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`|[\w$]+(?:\.\d+)?|[^\s"'`]/y;
   const tokens: string[] = [];
+  const starts: number[] = [];
   let lineBreak = false;
   while (token.lastIndex < source.length) {
     const start = token.lastIndex;
@@ -24,19 +39,25 @@ function tokenize(source: string): string[] {
       continue;
     }
     // Also accept semicolon-free declarations on separate lines.
-    if (lineBreak && text === 'export' && tokens.length && tokens.at(-1) !== ';') tokens.push(';');
+    if (lineBreak && text === 'export' && tokens.length && tokens.at(-1) !== ';') {
+      tokens.push(';');
+      starts.push(start);
+    }
     lineBreak = false;
     if (tokens.length >= 250_000) throw new BayaanError('Too many tokens in timeline.ts');
     tokens.push(text);
+    starts.push(start);
   }
-  return tokens;
+  return { tokens, starts };
 }
 
 const identifier = /^[a-zA-Z_$][\w$]*$/;
 const decimal = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
-function readExports(source: string): Map<string, unknown> {
-  const tokens = tokenize(source);
+function readExports(source: string, editable: boolean): Map<string, unknown> {
+  const { tokens, starts } = tokenize(source);
+  const names = new Set(['FPS', 'DURATION_IN_FRAMES', 'scenes', 'acts']);
+  if (editable) names.add('beats');
   const values = new Map<string, unknown>();
   let i = 0;
   let name = '';
@@ -99,9 +120,12 @@ function readExports(source: string): Map<string, unknown> {
     if (take('false')) return false;
     if (take('null')) return null;
     if (/^["']/.test(tokens[i] ?? '')) return stringLiteral();
+    const start = starts[i]!;
     const sign = take('-') ? -1 : 1;
     if (!decimal.test(tokens[i] ?? '')) invalid('expected a literal');
-    return sign * Number(tokens[i++]);
+    const end = starts[i]! + tokens[i]!.length;
+    const value = sign * Number(tokens[i++]);
+    return { value, start, end, comma: tokens[i] === ',' ? starts[i] : undefined } satisfies TimelineNumber;
   }
 
   function typeAnnotation(array: boolean) {
@@ -113,41 +137,84 @@ function readExports(source: string): Map<string, unknown> {
     expect(']');
   }
 
+  // A writer must not silently leave optional timing exports stale.
+  function checkIndirectExport() {
+    if (tokens[i] === '*') invalid('unsupported wildcard export');
+    if (tokens[i] === '{') {
+      for (let j = i + 1; j < tokens.length && tokens[j] !== '}'; j++) {
+        const exported = tokens[j]!.replace(/^["']|["']$/g, '');
+        if (names.has(exported) && tokens[j + 1] !== 'as') invalid(`unsupported export of ${exported}`);
+      }
+    }
+    let j = i;
+    if (tokens[j] === 'declare' || tokens[j] === 'async') j++;
+    if (['let', 'var', 'const', 'function', 'class', 'enum'].includes(tokens[j]!)) {
+      j++;
+      if (tokens[j] === '*') j++;
+      if (tokens[j] === '{' || tokens[j] === '[') invalid('unsupported destructured export');
+      if (names.has(tokens[j]!)) invalid(`expected a literal export const ${tokens[j]}`);
+    }
+  }
+
   const closing = new Map([['{', '}'], ['[', ']'], ['(', ')']]);
   const stack: string[] = [];
+  let variableExport = false;
   while (i < tokens.length) {
     const text = tokens[i++]!;
     if (closing.has(text)) stack.push(closing.get(text)!);
     if (['}', ']', ')'].includes(text) && stack.pop() !== text) invalid('unbalanced brackets');
-    if (stack.length || text !== 'export' || (i > 1 && tokens[i - 2] !== ';') || !take('const')) continue;
+    if (stack.length) continue;
+    if (text === ';') variableExport = false;
+    if (editable && variableExport && text === ',' && names.has(tokens[i]!)) {
+      invalid(`expected a separate export const ${tokens[i]}`);
+    }
+    if (text !== 'export') continue;
+    name = '';
+    const boundary = i === 1 || tokens[i - 2] === ';';
+    if (!editable && !boundary) continue;
+    variableExport = ['const', 'let', 'var'].includes(tokens[i]!);
+    if (editable && tokens[i] !== 'const') checkIndirectExport();
+    if (!take('const')) continue;
+    if (editable && (tokens[i] === '{' || tokens[i] === '[')) invalid('unsupported destructured export');
     name = tokens[i++] ?? '';
-    if (!['FPS', 'DURATION_IN_FRAMES', 'scenes', 'acts'].includes(name)) continue;
+    if (!names.has(name)) continue;
+    if (!boundary) invalid('expected a declaration boundary');
     if (values.has(name)) invalid('duplicate export');
-    const array = name === 'scenes' || name === 'acts';
+    const array = name === 'scenes' || name === 'acts' || name === 'beats';
     if (take(':')) typeAnnotation(array);
     expect('=');
     values.set(name, literal());
     if (take('as')) expect('const');
     if (take('satisfies')) typeAnnotation(array);
     if (i < tokens.length) expect(';');
+    variableExport = false;
   }
   if (stack.length) invalid('unclosed brackets');
   return values;
 }
 
-/** Read literal timing exports from a generated src/timeline.ts without executing TypeScript. */
-export function parseAudioTimeline(source: string): AudioTimeline {
-  const values = readExports(source);
+function isNumber(value: unknown): value is TimelineNumber {
+  return typeof value === 'object' && value !== null && 'value' in value;
+}
+
+/** Parse the editable timing subset; audio-only readers do not depend on the beats export. */
+export function parseTimelineSource(source: string, editable = true) {
+  const values = readExports(source, editable);
+  function isFrame(value: unknown): value is TimelineNumber {
+    // A nonzero fractional part near MAX_SAFE_INTEGER can round to an integer.
+    return isNumber(value) && Number.isSafeInteger(value.value) &&
+      (!editable || !/\.\d*[1-9]/.test(source.slice(value.start, value.end)));
+  }
   const fps = values.get('FPS');
   const durationInFrames = values.get('DURATION_IN_FRAMES');
-  if (typeof fps !== 'number' || !Number.isFinite(fps) || fps <= 0) {
+  if (!isNumber(fps) || !Number.isFinite(fps.value) || fps.value <= 0 || (editable && fps.value > Number.MAX_SAFE_INTEGER)) {
     throw new BayaanError('timeline.ts must export a positive literal FPS');
   }
-  if (typeof durationInFrames !== 'number' || !Number.isSafeInteger(durationInFrames) || durationInFrames <= 0) {
+  if (!isFrame(durationInFrames) || durationInFrames.value <= 0) {
     throw new BayaanError('timeline.ts must export a positive integer DURATION_IN_FRAMES');
   }
 
-  const ranges: AudioTimeline['ranges'] = new Map();
+  const ranges = new Map<string, TimelineRange>();
   for (const name of ['scenes', 'acts']) {
     if (name === 'acts' && !values.has(name)) continue;
     const entries = values.get(name);
@@ -160,12 +227,34 @@ export function parseAudioTimeline(source: string): AudioTimeline {
       const from = entry.get('from');
       const length = entry.get('durationInFrames');
       if (ranges.has(id)) throw new BayaanError(`Duplicate timeline id "${id}"`);
-      if (!Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(length) || length <= 0 ||
-          from + length > durationInFrames) {
+      if (!isFrame(from) || from.value < 0 || !isFrame(length) || length.value <= 0 ||
+          from.value + length.value > durationInFrames.value) {
         throw new BayaanError(`Invalid frame range for "${id}" in timeline.ts: check from and durationInFrames`);
       }
-      ranges.set(id, { from, durationInFrames: length });
+      ranges.set(id, { kind: name === 'scenes' ? 'scene' : 'act', from, durationInFrames: length });
     }
   }
-  return { fps, durationInFrames, ranges };
+  const beats: TimelineNumber[] = [];
+  if (values.has('beats')) {
+    const entries = values.get('beats');
+    if (!Array.isArray(entries)) throw new BayaanError('timeline.ts must export a literal beats array');
+    for (const [index, beat] of entries.entries()) {
+      if (!isFrame(beat) || beat.value < 0 ||
+          beat.value >= durationInFrames.value || beat.value <= (beats.at(-1)?.value ?? -1)) {
+        throw new BayaanError(`Invalid timeline.ts beats[${index}]: expected unique, increasing frames inside the composition`);
+      }
+      beats.push(beat);
+    }
+  }
+  return { fps: fps.value, durationInFrames, ranges, beats };
+}
+
+/** Read literal timing exports from a generated src/timeline.ts without executing TypeScript. */
+export function parseAudioTimeline(source: string): AudioTimeline {
+  const timeline = parseTimelineSource(source, false);
+  const ranges: AudioTimeline['ranges'] = new Map();
+  for (const [id, range] of timeline.ranges) {
+    ranges.set(id, { from: range.from.value, durationInFrames: range.durationInFrames.value });
+  }
+  return { fps: timeline.fps, durationInFrames: timeline.durationInFrames.value, ranges };
 }

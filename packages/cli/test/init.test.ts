@@ -245,7 +245,7 @@ describe('ensureGitignore', () => {
     const template = readFileSync(path.join(packageDir, 'templates/remotion/gitignore.tmpl'), 'utf8');
     const sharedLines = template
       .split(/\r?\n/)
-      .filter((line) => line.startsWith('.bayaan/') || line.startsWith('public/audio/') || line.startsWith('.env'));
+      .filter((line) => line.startsWith('.bayaan') || line.startsWith('public/audio/') || line.startsWith('.env'));
 
     expect([...GITIGNORE_ENTRIES].sort()).toEqual(sharedLines.sort());
   });

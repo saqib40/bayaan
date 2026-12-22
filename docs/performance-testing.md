@@ -21,7 +21,8 @@ without a PR are candidate-only, not comparisons.
   correct region and verify all 300 decoded frames; avoid a false alarm after repair; keep the
   video payload intact and produce full-length, measurable audio after remux. Meet −14 ± 1.5
   LUFS and a −1 dBTP ceiling on the transient-heavy AAC export from the
-  [issue #25](https://github.com/saqib40/bayaan/issues/25) regression.
+  [issue #25](https://github.com/saqib40/bayaan/issues/25) regression. Retime the montage
+  and verify the saved timeline and rebuilt audio as described below.
 - **Observe:** diagnose the exact 12-frame cut delay. Promote a case to required
   after a fix is repeatable and paired with a clean control. Do not lower a target to pass.
 - **Advisory:** elapsed CLI time and normalized JSON bytes. These are not agent token counts,
@@ -33,6 +34,28 @@ logs. A candidate miss on a required case fails CI even if the base also misses.
 specific miss became a pass under the same rules. Unchanged passes mean no detected regression,
 not improvement. A crashed CLI, incompatible suite or inconsistent repeat is inconclusive and
 fails the job. Make `Editing evaluation` a required check in repository rules to enforce merging.
+
+### Ripple edit and unsupported builds
+
+The [ripple replay](../packages/cli/evals/ripple.mjs) adds a local copy of the synthetic
+pulse track and an audio recipe to the generated 30 fps montage. It runs
+`bayaan timeline retime --project project --scene scene01 --frames 105 --json` once, without
+a separate audio build. Two required checks inspect the files independently of the response:
+
+- `ripple/timeline` reads `src/timeline.ts` without executing it. The original 300 frames
+  become 315, with scene starts at 0, 105 and 195 and lengths of 105, 90 and 120. The
+  original IDs, reference metadata, beats and source ranges (0–3, 3–6, 6–10 seconds) stay intact.
+- `ripple/audio` decodes the WAVs. Each stem and the mix must cover 504,000 samples at
+  48 kHz (10.5 seconds). Music fills scene02, samples `[168000, 312000)` starting on a zero
+  crossing. A 100 ms pop starts at sample 312000 in scene03. The mix must match the stems.
+
+An older CLI reporting `unknown command 'timeline'` (exit 1, empty stdout) records two
+required misses with `unsupported: true` in the report. An unsupported candidate still fails.
+If the candidate passes, the summary reports `added` rather than `fixed` for this new
+capability. Other command errors still invalidate the run. Advisory totals include
+the rejected call on the old build and the full edit and audio rebuild on the new one;
+they cannot establish a speedup or slowdown. Compare matching calls in `report.json`
+separately and report retime latency only for builds that support it.
 
 ## Local comparison and release evidence
 

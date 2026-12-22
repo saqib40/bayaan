@@ -59,6 +59,7 @@
     "Commands:",
     "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
+    "  timeline                       Edit scene timing and linked audio",
     "  audio                          Profile tracks and build timeline-linked score and effects",
     "  music                          Discover music metadata online (explicit opt-in)",
     "  tracks <files...>              Profile audio streams across raw multi-track media files (silent, duplicate, or",
@@ -630,6 +631,339 @@
           "gitignore",
           "summary",
           "nextSteps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "timeline retime",
+      "description": "Resize a scene at its tail, ripple later timings and rebuild linked audio",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--scene <id>",
+          "long": "--scene",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "scene ID in src/timeline.ts"
+        },
+        {
+          "flags": "--frames <count>",
+          "long": "--frames",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "new scene duration in whole frames"
+        },
+        {
+          "flags": "--seconds <duration>",
+          "long": "--seconds",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "new duration in seconds, rounded to the nearest frame"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".",
+          "choices": null,
+          "description": "Remotion project directory"
+        },
+        {
+          "flags": "--config <file>",
+          "long": "--config",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project-relative audio recipe (auto-detect .bayaan/audio.json)"
+        },
+        {
+          "flags": "--dry-run",
+          "long": "--dry-run",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "preview and validate including audio without writing project files"
+        }
+      ],
+      "help": [
+        "Usage: bayaan timeline retime [options]",
+        "",
+        "Resize a scene at its tail, ripple later timings and rebuild linked audio",
+        "",
+        "Options:",
+        "  --scene <id>          scene ID in src/timeline.ts",
+        "  --frames <count>      new scene duration in whole frames",
+        "  --seconds <duration>  new duration in seconds, rounded to the nearest frame",
+        "  --project <dir>       Remotion project directory (default: \".\")",
+        "  --config <file>       project-relative audio recipe (auto-detect .bayaan/audio.json)",
+        "  --dry-run             preview and validate including audio without writing project files",
+        "  -h, --help            display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "scene": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "oldDuration": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "newDuration": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "delta": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "scene",
+                    "act"
+                  ]
+                },
+                "from": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "durationInFrames": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "newFrom": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "newDurationInFrames": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "from",
+                "durationInFrames",
+                "newFrom",
+                "newDurationInFrames"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "movedBeats": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "removedBeats": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "files": {
+                    "type": "object",
+                    "properties": {
+                      "bed": {
+                        "type": "string"
+                      },
+                      "sfx": {
+                        "type": "string"
+                      },
+                      "mix": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "bed",
+                      "sfx",
+                      "mix"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "sampleRate": {
+                    "type": "number"
+                  },
+                  "samples": {
+                    "type": "number"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "act": {
+                          "type": "string"
+                        },
+                        "startSample": {
+                          "type": "number"
+                        },
+                        "endSample": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "act",
+                        "startSample",
+                        "endSample"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "ducking": {
+                    "type": "object",
+                    "properties": {
+                      "activeSeconds": {
+                        "type": "number"
+                      },
+                      "voiceOverMusicDb": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "activeSeconds",
+                      "voiceOverMusicDb"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "measured": {
+                    "type": "object",
+                    "properties": {
+                      "integratedLufs": {
+                        "type": "number"
+                      },
+                      "truePeakDbfs": {
+                        "type": "number"
+                      },
+                      "passes": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "integratedLufs",
+                      "truePeakDbfs",
+                      "passes"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "warnings": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "files",
+                  "sampleRate",
+                  "samples",
+                  "sections",
+                  "warnings"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "scene",
+          "dryRun",
+          "fps",
+          "oldDuration",
+          "newDuration",
+          "delta",
+          "changes",
+          "movedBeats",
+          "removedBeats",
+          "audio",
+          "files",
+          "warnings"
         ],
         "additionalProperties": false
       }

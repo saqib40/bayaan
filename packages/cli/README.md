@@ -112,10 +112,14 @@ Skills: `bayaan-workflow` (phases and gates), `bayaan-analyze` (style spec), `ba
 fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer to the official
 `remotion-best-practices` skill.
 
-## Audio editing
+## Timeline and audio editing
+
+Preview a [ripple edit](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-timeline-retime) with
+`bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Omit `--dry-run` to set the
+scene length to 105 frames, shift later scenes and beats, and rebuild linked audio.
 
 Use `bayaan audio profile <track> --json` to find energy changes in local music. Map sections and
-effects to scene IDs in `.bayaan/audio.json`, then run `bayaan audio build --json` after timing edits.
+effects to scene IDs in `.bayaan/audio.json`, then run `bayaan audio build --json`.
 It writes music and effects stems, a mix with optional dialogue ducking and mastering, and credits.
 See the [audio recipe](https://github.com/saqib40/bayaan/blob/main/docs/cli-reference.md#bayaan-audio-build). Only the optional
 `bayaan music search` command sends a music query to Openverse.

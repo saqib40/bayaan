@@ -25,8 +25,10 @@ exactly what. Run commands from the Remotion project root (the one `bayaan new` 
    "headline settles in 4 frames in the reference, 12 in mine", "reference holds still 6.1-6.9 s, mine
    keeps drifting", "missing flash frame at 4.47 s".
 6. **Fix it at the source:**
-   - cut early/late or scene too long/short: `durationInFrames` in `src/timeline.ts`, then shift `from` of
-     every later scene by the same amount;
+   - if every later cut should shift together, preview `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`
+     with the right ID and new absolute duration. Check total length, removed beats and audio warnings,
+     then repeat without `--dry-run`. Linked audio rebuilds automatically. For an isolated boundary
+     correction, adjust the two neighboring scenes in `src/timeline.ts` instead and rebuild linked audio;
    - animation timing, duration or easing: the scene component, with timing relative to the scene start
      and shared easings in `src/theme.ts`;
    - missing or extra element, cut or transition: add or remove it in the scene and the timeline.

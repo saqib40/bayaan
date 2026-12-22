@@ -20,6 +20,16 @@ test('a regression blocks the candidate; an unchanged failure is not a pass', ()
   assert.equal(compare(good).changes[0].change, 'not compared');
 });
 
+test('reports new capabilities separately and never passes an unsupported required case', () => {
+  const base = summarize([run(false)]);
+  base.cases[0].evidence = { unsupported: true };
+  const candidate = summarize([run(true)]);
+  const result = compare(candidate, base);
+  assert.match(markdown({ ...result, candidate, base }), /unsupported \| pass \| added/);
+  assert.equal(compare(base, candidate).passed, false);
+  assert.equal(compare(base, base).passed, false);
+});
+
 test('observation misses and wall time noise are advisory', () => {
   const base = summarize([run(true, 1, false)]);
   const candidate = summarize([run(false, 80, false), run(false, 70, false), run(false, 500, false)]);

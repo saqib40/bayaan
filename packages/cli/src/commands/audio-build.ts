@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { licenseSchema, projectFile, recordMusicLicense } from '../audio/licenses.js';
@@ -6,11 +6,13 @@ import { masterAudio, masterSchema, measurementSchema } from '../audio/master.js
 import { addSection, duckMusic, duckingSchema, planScore, RATE, sectionSchema } from '../audio/score.js';
 import { renderSfx, sfxSchema } from '../audio/sfx.js';
 import { parseAudioTimeline } from '../audio/timeline.js';
+import { voiceAlignment } from '../audio/voice-alignment.js';
 import { BayaanError } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe } from '../ffmpeg/resolve.js';
 import { exec } from '../ffmpeg/run.js';
 import { runFfmpeg, type MediaTools } from '../media/tools.js';
 import { assertNoSymlinkWithin } from '../safety.js';
+import { withProjectEdit, type ProjectEdit } from '../timeline/project-edit.js';
 
 export const audioConfigSchema = z.strictObject({
   music: z.strictObject({
@@ -28,6 +30,7 @@ const files = {
   sfx: 'public/audio/sfx_stem.wav',
   mix: 'public/audio/mix.wav',
 };
+export const audioOutputs = [...Object.values(files), '.bayaan/audio-licenses.json', '.bayaan/CREDITS.md'];
 export const audioBuildSchema = z.object({
   ok: z.literal(true),
   files: z.object({ bed: z.string(), sfx: z.string(), mix: z.string() }),
@@ -97,8 +100,16 @@ async function writeStem(tools: MediaTools, temp: string, file: string, pcm: Flo
 
 export async function buildAudio(configPath = '.bayaan/audio.json', projectDir = process.cwd()) {
   const root = path.resolve(projectDir);
-  const config = audioConfigSchema.parse(JSON.parse(await readFile(projectFile(root, configPath), 'utf8')));
-  const timeline = parseAudioTimeline(await readFile(projectFile(root, 'src/timeline.ts'), 'utf8'));
+  return withProjectEdit(root, false, async edit => {
+    const config = audioConfigSchema.parse(JSON.parse(await edit.read(configPath)));
+    return stageAudio(edit, root, configPath, config, await edit.read('src/timeline.ts'));
+  });
+}
+
+/** Render against proposed timeline text, without exposing a partial edit to Remotion. */
+export async function stageAudio(edit: ProjectEdit, root: string, configPath: string,
+  config: z.infer<typeof audioConfigSchema>, timelineSource: string) {
+  const timeline = parseAudioTimeline(timelineSource);
   const samples = Math.round(timeline.durationInFrames * RATE / timeline.fps);
   if (samples < 1 || samples > 600 * RATE) throw new BayaanError('Audio builds support up to 10 minutes per composition.');
   const source = sourcePath(root, config.music.src);
@@ -109,49 +120,41 @@ export async function buildAudio(configPath = '.bayaan/audio.json', projectDir =
   const warnings: string[] = [];
   const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(), resolveFfprobe()]);
   const tools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec };
-  const destinations = [...Object.values(files), '.bayaan/audio-licenses.json', '.bayaan/CREDITS.md']
-    .map(file => projectFile(root, file));
+  const destinations = audioOutputs.map(file => projectFile(root, file));
   if (destinations.includes(source) || destinations.includes(projectFile(root, configPath))) {
     throw new BayaanError('Audio inputs cannot be generated outputs.');
   }
-  const output = path.dirname(destinations[0]!);
-  await mkdir(output, { recursive: true });
-  const temp = await mkdtemp(path.join(output, '.bayaan-build-'));
+  const { temp } = edit;
   const staged = (file: string) => path.join(temp, path.basename(file));
-  try {
-    const bed = new Float32Array(samples * 2);
-    for (const item of plan) {
-      if (item.mode === 'silence') continue;
-      const clip = await decode(tools, temp, source, item.stop - item.start + item.tail, item.srcStart, item.lowpassHz);
-      addSection(bed, clip, item);
-    }
-    const mix = new Float32Array(bed.length);
-    let ducking;
-    if (config.ducking) {
-      for (const voice of voices) {
-        const clip = await decode(tools, temp, voice, samples);
-        for (let i = 0; i < clip.length; i++) mix[i] = mix[i]! + clip[i]!;
-      }
-      ducking = duckMusic(bed, mix, config.ducking);
-      if (!ducking.activeSeconds) warnings.push('No voice activity exceeded the ducking threshold.');
-      if (ducking.voiceOverMusicDb !== null && ducking.voiceOverMusicDb < 6) {
-        warnings.push(`Voice is only ${ducking.voiceOverMusicDb} dB above music during speech; check for masking.`);
-      }
-      // A low-pass filter has a tail; preserve exact silence at explicit edits.
-      for (const item of plan) bed.fill(0, 2 * (item.mode === 'silence' ? item.start : item.stop), 2 * item.end);
-    }
-    for (let i = 0; i < mix.length; i++) mix[i] = mix[i]! + bed[i]! + sfx[Math.floor(i / 2)]!;
-    await writeStem(tools, temp, staged(files.bed), bed, 2, warnings);
-    await writeStem(tools, temp, staged(files.sfx), sfx, 1, warnings);
-    const measured = await writeStem(tools, temp, staged(files.mix), mix, 2, warnings, config.master);
-    warnings.push(...await recordMusicLicense(root, config.music.src, config.music.license, temp));
-    await mkdir(path.join(root, '.bayaan'), { recursive: true });
-    for (const file of destinations) await rename(staged(file), file);
-    return audioBuildSchema.parse({
-      ok: true, files, samples, sampleRate: RATE, ducking, measured, warnings,
-      sections: plan.map(({ act, start, end }) => ({ act, startSample: start, endSample: end })),
-    });
-  } finally {
-    await rm(temp, { recursive: true, force: true });
+  const bed = new Float32Array(samples * 2);
+  for (const item of plan) {
+    if (item.mode === 'silence') continue;
+    const clip = await decode(tools, temp, source, item.stop - item.start + item.tail, item.srcStart, item.lowpassHz);
+    addSection(bed, clip, item);
   }
+  const mix = new Float32Array(bed.length);
+  let ducking;
+  if (config.ducking) {
+    const alignment = voiceAlignment(timeline, config.ducking.sourceDurations, RATE);
+    for (const voice of voices) {
+      alignment.add(mix, await decode(tools, temp, voice, alignment.samples));
+    }
+    ducking = duckMusic(bed, mix, config.ducking);
+    if (!ducking.activeSeconds) warnings.push('No voice activity exceeded the ducking threshold.');
+    if (ducking.voiceOverMusicDb !== null && ducking.voiceOverMusicDb < 6) {
+      warnings.push(`Voice is only ${ducking.voiceOverMusicDb} dB above music during speech; check for masking.`);
+    }
+    // A low-pass filter has a tail; preserve exact silence at explicit edits.
+    for (const item of plan) bed.fill(0, 2 * (item.mode === 'silence' ? item.start : item.stop), 2 * item.end);
+  }
+  for (let i = 0; i < mix.length; i++) mix[i] = mix[i]! + bed[i]! + sfx[Math.floor(i / 2)]!;
+  await writeStem(tools, temp, staged(files.bed), bed, 2, warnings);
+  await writeStem(tools, temp, staged(files.sfx), sfx, 1, warnings);
+  const measured = await writeStem(tools, temp, staged(files.mix), mix, 2, warnings, config.master);
+  warnings.push(...await recordMusicLicense(root, config.music.src, config.music.license, temp));
+  for (const file of audioOutputs) edit.publish(file, staged(file));
+  return audioBuildSchema.parse({
+    ok: true, files, samples, sampleRate: RATE, ducking, measured, warnings,
+    sections: plan.map(({ act, start, end }) => ({ act, startSample: start, endSample: end })),
+  });
 }

@@ -61,7 +61,8 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 3. Add `music.license` with verified `title`, `artist`, `sourceUrl`, `license` and `creditLine`.
    Map other scenes by ID; gaps are silent. For voice stems aligned to frame zero under `public/audio/`,
    add `"ducking": {"under": ["vo_*"], "amountDb": -6}`. This includes the voices in the mix.
-4. Run `bayaan audio build --json` after each timeline edit. Check `warnings`, `measured` and
+4. Run `bayaan audio build --json` when the recipe or sources change. Ripple edits rebuild it
+   automatically. Check `warnings`, `measured` and
    `.bayaan/CREDITS.md`. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`;
    remove duplicate voices and stems. Run `bayaan audit --json` and resolve license warnings.
 5. If only audio changed, use `bayaan remux-audio --video out/video.mp4 --audio public/audio/mix.wav --out out/final.mp4 --loudnorm -14 --true-peak -1 --json`.
@@ -81,8 +82,14 @@ the official `remotion-best-practices` skill. If it is not installed, install it
   reference `refRange` (seconds), plus `beats` in frames. Scenes read timing through props.
 - Never hard-code composition frame numbers inside scene components. Timing inside a scene is relative to
   the scene start; anything shared across scenes or synced to a beat lives in `timeline.ts`.
-- `refRange` is the reference truth: do not edit it to make a diff pass. If you change a scene's
-  `durationInFrames`, shift `from` of every later scene by the same amount.
+- `refRange` is the reference truth: do not edit it to make a diff pass. For a duration change,
+  preview `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json` using the actual
+  scene ID and **new total scene length**. Check `changes`, `newDuration`, `removedBeats` and
+  `warnings`. If later cuts should all move, rerun without `--dry-run`. If only the shared boundary
+  of two scenes should move, this is not a ripple edit.
+- The command moves later scenes, acts and beats and rebuilds `.bayaan/audio.json` (or pass `--config`).
+  Keep any `ducking.sourceDurations` changes with the timeline. Recheck dialogue, captions, hard-coded
+  offsets and source lengths around the cut. Run `bayaan audit --json` and re-render the changed video.
 - Work in reference order, one scene at a time. Each `src/scenes/SceneNN.tsx` stub names its reference
   range and frames; open those frames, zoom if motion is unclear, implement, then
   `bayaan diff --from <start> --to <end>` on that scene before moving on.

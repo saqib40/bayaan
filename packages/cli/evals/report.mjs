@@ -28,18 +28,19 @@ export function compare(candidate, base) {
   }
   const changes = candidate.cases.map(({ id, required, passed }, i) => {
     const before = base?.cases[i].passed;
-    const change = !base ? 'not compared' : passed === before ? 'unchanged' : passed ? 'fixed' : 'regressed';
+    const improved = base?.cases[i].evidence?.unsupported ? 'added' : 'fixed';
+    const change = !base ? 'not compared' : passed === before ? 'unchanged' : passed ? improved : 'regressed';
     return { id, required, before, passed, change };
   });
   return { passed: changes.every(c => !c.required || c.passed), changes };
 }
 
 export function markdown({ candidate, base, changes, passed }) {
-  const label = value => value === undefined ? '—' : value ? 'pass' : 'miss';
+  const label = entry => !entry ? '—' : entry.evidence?.unsupported ? 'unsupported' : entry.passed ? 'pass' : 'miss';
   const lines = [
     `## Editing evaluation: ${passed ? 'required checks passed' : 'required checks failed'}`,
     '', '| Case | Policy | Base | Candidate | Change |', '|---|---|---|---|---|',
-    ...changes.map(c => `| ${c.id} | ${c.required ? 'required' : 'observe'} | ${label(c.before)} | ${label(c.passed)} | ${c.change} |`),
+    ...changes.map((c, i) => `| ${c.id} | ${c.required ? 'required' : 'observe'} | ${label(base?.cases[i])} | ${label(candidate.cases[i])} | ${c.change} |`),
     '',
   ];
   for (const { id, passed, evidence } of candidate.cases) {
@@ -49,6 +50,9 @@ export function markdown({ candidate, base, changes, passed }) {
     }
   }
   lines.push('', `Advisory observations (${candidate.calls.length} measured replay(s) per build):`);
+  if (changes.some(c => c.change === 'added')) {
+    lines.push('The base lacks a command exercised by the candidate. Total timings are not directly comparable.');
+  }
   for (const [name, side] of [['Base', base], ['Candidate', candidate]]) {
     if (!side) continue;
     const { cliMs, jsonBytes } = side;
