@@ -76,7 +76,7 @@ export function replay(cli, cwd, { inputs, controls }) {
   const { videoUnchanged, duration, peak, lufs } = measureRemux(out, mastered);
   record('audio/preserve-video', videoUnchanged, { videoUnchanged });
   record('audio/full-length', Math.abs(duration - 10) < 0.05 && Number.isFinite(lufs), { duration, lufs });
-  record('audio/encoded-loudness', Math.abs(lufs + 14) <= 1.5, { lufs, target: -14 }, false);
-  record('audio/encoded-peak', Number.isFinite(peak) && peak <= -1, { peak, target: -1 }, false);
+  record('audio/encoded-loudness', Math.abs(lufs + 14) <= 1.5, { lufs, target: -14 });
+  record('audio/encoded-peak', Number.isFinite(peak) && peak <= -1, { peak, target: -1 });
   return { cases, calls };
 }

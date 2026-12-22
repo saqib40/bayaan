@@ -19,10 +19,10 @@ without a PR are candidate-only, not comparisons.
 - **Required:** detect the two known cut frames and scaffold the correct length; rank the
   shifted interval first; accept new copy; identify motion in the delayed wipe; patch the
   correct region and verify all 300 decoded frames; avoid a false alarm after repair; keep the
-  video payload intact and produce full-length, measurable audio after remux.
-- **Observe:** diagnose the exact 12-frame cut delay, and meet −14 ± 1.5 LUFS and a −1 dBTP
-  ceiling on a transient-heavy AAC export. These expose gaps, including the mastering concern
-  in [issue #25](https://github.com/saqib40/bayaan/issues/25). Promote a case to required
+  video payload intact and produce full-length, measurable audio after remux. Meet −14 ± 1.5
+  LUFS and a −1 dBTP ceiling on the transient-heavy AAC export from the
+  [issue #25](https://github.com/saqib40/bayaan/issues/25) regression.
+- **Observe:** diagnose the exact 12-frame cut delay. Promote a case to required
   after a fix is repeatable and paired with a clean control. Do not lower a target to pass.
 - **Advisory:** elapsed CLI time and normalized JSON bytes. These are not agent token counts,
   editing time or evidence of a better video.
