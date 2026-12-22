@@ -20,7 +20,7 @@ import { runPatch, type PatchOptions } from './commands/patch.js';
 import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
 import { runStart, type StartOptions } from './commands/start.js';
 import { runSync, type SyncOptions } from './commands/sync.js';
-import { retimeTimeline, type RetimeOptions } from './commands/timeline-retime.js';
+import { retimeTimeline, rollTimeline, type RetimeOptions, type RollOptions } from './commands/timeline-retime.js';
 import { runTracks } from './commands/tracks.js';
 import { runTranscribe, type TranscribeOptions } from './commands/transcribe.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
@@ -38,6 +38,18 @@ interface GlobalOptions {
 
 function outputFor(command: Command): Output {
   return createOutput(command.optsWithGlobals<GlobalOptions>());
+}
+
+function showEdit(command: Command, result: Awaited<ReturnType<typeof retimeTimeline>>) {
+  const output = outputFor(command);
+  output.result(result);
+  output.info(`${result.dryRun ? 'Preview' : 'Timeline'}: ${result.oldDuration} → ${result.newDuration} frames at ${result.fps} fps`);
+  for (const c of result.changes) {
+    output.info(`  ${c.kind} ${c.id}: start ${c.from} → ${c.newFrom}, duration ${c.durationInFrames} → ${c.newDurationInFrames}`);
+  }
+  output.info(`  Beats: ${result.movedBeats} moved, ${result.removedBeats} removed`);
+  if (result.audio) output.info(`  Audio: ${result.audio.samples} samples at ${result.audio.sampleRate} Hz`);
+  for (const warning of result.warnings) output.info(`  warn   ${warning}`);
 }
 
 export function createProgram(): Command {
@@ -77,8 +89,8 @@ export function createProgram(): Command {
       process.exitCode = await runInit(outputFor(command), options);
     });
 
-  program.command('timeline').description('Edit scene timing and linked audio')
-    .command('retime')
+  const timeline = program.command('timeline').description('Edit scene timing and linked audio');
+  timeline.command('retime')
     .description('Resize a scene at its tail, ripple later timings and rebuild linked audio')
     .requiredOption('--scene <id>', 'scene ID in src/timeline.ts')
     .option('--frames <count>', 'new scene duration in whole frames', Number)
@@ -87,16 +99,17 @@ export function createProgram(): Command {
     .option('--config <file>', 'project-relative audio recipe (auto-detect .bayaan/audio.json)')
     .option('--dry-run', 'preview and validate including audio without writing project files')
     .action(async (options: RetimeOptions, command: Command) => {
-      const output = outputFor(command);
-      const result = await retimeTimeline(options);
-      output.result(result);
-      output.info(`${result.dryRun ? 'Preview' : 'Timeline'}: ${result.oldDuration} → ${result.newDuration} frames at ${result.fps} fps`);
-      for (const c of result.changes) {
-        output.info(`  ${c.kind} ${c.id}: start ${c.from} → ${c.newFrom}, duration ${c.durationInFrames} → ${c.newDurationInFrames}`);
-      }
-      output.info(`  Beats: ${result.movedBeats} moved, ${result.removedBeats} removed`);
-      if (result.audio) output.info(`  Audio: ${result.audio.samples} samples at ${result.audio.sampleRate} Hz`);
-      for (const warning of result.warnings) output.info(`  warn   ${warning}`);
+      showEdit(command, await retimeTimeline(options));
+    });
+  timeline.command('roll')
+    .description('Move one shared scene cut and rebuild linked audio without shifting later cuts or changing total duration')
+    .requiredOption('--from-frame <frame>', 'current first frame of the incoming scene (absolute, zero-based)', Number)
+    .requiredOption('--to-frame <frame>', 'new first frame of the incoming scene (absolute, zero-based)', Number)
+    .option('--project <dir>', 'Remotion project directory', '.')
+    .option('--config <file>', 'project-relative audio recipe (auto-detect .bayaan/audio.json)')
+    .option('--dry-run', 'preview and validate including audio without writing project files')
+    .action(async (options: RollOptions, command: Command) => {
+      showEdit(command, await rollTimeline(options));
     });
 
   const audio = program.command('audio').description('Profile tracks and build timeline-linked score and effects');

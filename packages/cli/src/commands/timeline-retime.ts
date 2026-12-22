@@ -6,19 +6,27 @@ import { parseAudioTimeline } from '../audio/timeline.js';
 import { updateSourceDurations } from '../audio/voice-alignment.js';
 import { BayaanError } from '../errors.js';
 import { withProjectEdit } from '../timeline/project-edit.js';
-import { planRipple } from '../timeline/ripple.js';
+import { planRipple, planRoll } from '../timeline/ripple.js';
 import { audioBuildSchema, audioConfigSchema, audioOutputs, stageAudio } from './audio-build.js';
 
 const timelineFile = 'src/timeline.ts';
 const defaultConfig = '.bayaan/audio.json';
 
-export interface RetimeOptions {
+interface EditOptions {
   project?: string;
+  config?: string;
+  dryRun?: boolean;
+}
+
+export interface RetimeOptions extends EditOptions {
   scene: string;
   frames?: number;
   seconds?: number;
-  config?: string;
-  dryRun?: boolean;
+}
+
+export interface RollOptions extends EditOptions {
+  fromFrame: number;
+  toFrame: number;
 }
 
 export const retimeResultSchema = z.object({
@@ -40,16 +48,32 @@ export const retimeResultSchema = z.object({
   warnings: z.array(z.string()),
 });
 
+export const rollResultSchema = retimeResultSchema.extend({
+  nextScene: z.string(),
+  fromFrame: z.int(),
+  toFrame: z.int(),
+});
+
 export async function retimeTimeline(options: RetimeOptions) {
-  const { scene, dryRun = false, config = defaultConfig } = options;
   if ((options.frames === undefined) === (options.seconds === undefined)) {
     throw new BayaanError('Specify exactly one of --frames or --seconds (new scene duration).');
   }
+  return editTimeline(options, retimeResultSchema);
+}
+
+export async function rollTimeline(options: RollOptions) {
+  return editTimeline(options, rollResultSchema);
+}
+
+function editTimeline<T>(options: RetimeOptions | RollOptions, schema: z.ZodType<T>) {
+  const { dryRun = false, config = defaultConfig } = options;
   const root = path.resolve(options.project ?? '.');
   return withProjectEdit(root, dryRun, async edit => {
     const original = await edit.read(timelineFile);
-    const frames = options.frames ?? Math.round(options.seconds! * parseAudioTimeline(original).fps);
-    const { source, ...plan } = planRipple(original, scene, frames);
+    const { source, ...plan } = 'fromFrame' in options
+      ? planRoll(original, options.fromFrame, options.toFrame)
+      : { scene: options.scene, ...planRipple(original, options.scene,
+        options.frames ?? Math.round(options.seconds! * parseAudioTimeline(original).fps)) };
     const files: string[] = [];
     const warnings: string[] = [];
     let audio = null;
@@ -64,9 +88,17 @@ export async function retimeTimeline(options: RetimeOptions) {
         const text = await edit.read(config);
         const recipe: z.input<typeof audioConfigSchema> = JSON.parse(text);
         const parsed = audioConfigSchema.parse(recipe);
-        if (recipe.ducking && parsed.ducking) {
+        if ('fromFrame' in plan) {
+          // A previous ripple can pin a voice splice to an edge that is about to move.
+          // Reusing that mapping would silently shift dialogue on a fixed clock.
+          const splice = parsed.ducking?.sourceDurations?.find(entry => plan.changes.some(c => c.id === entry.scene));
+          if (splice) {
+            throw new BayaanError(`Roll affects a voice splice at "${splice.scene}". Align voice sources to the current timeline before rolling this cut.`);
+          }
+        } else if (recipe.ducking && parsed.ducking) {
           const previous = parsed.ducking.sourceDurations;
-          const next = updateSourceDurations(previous, scene, frames - plan.delta, frames);
+          const selected = plan.changes.find(c => c.id === plan.scene)!;
+          const next = updateSourceDurations(previous, plan.scene, selected.durationInFrames, selected.newDurationInFrames);
           if (next !== previous) {
             if (next.length) recipe.ducking.sourceDurations = next;
             else delete recipe.ducking.sourceDurations;
@@ -85,6 +117,6 @@ export async function retimeTimeline(options: RetimeOptions) {
       await edit.replace(timelineFile, source);
       files.push(timelineFile);
     }
-    return retimeResultSchema.parse({ ok: true, scene, dryRun, ...plan, audio, files, warnings });
+    return schema.parse({ ok: true, dryRun, ...plan, audio, files, warnings });
   });
 }
