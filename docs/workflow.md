@@ -119,12 +119,14 @@ project themselves.
 6. If all later cuts should move, preview a [ripple edit](cli-reference.md#bayaan-timeline-retime):
    `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`. Use the new scene length, not a
    delta. Review the total length and audio, then rerun without `--dry-run`. If later cuts are already
-   correct, adjust only the shared boundary in `src/timeline.ts`. Fix animation timing in the scene
-   component. Never edit `refRange`: it is the reference truth.
+   correct, preview a [roll edit](cli-reference.md#bayaan-timeline-roll) instead:
+   `bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`. Check both scene IDs and
+   confirm the total stays fixed before applying. Fix animation timing in the scene component.
+   Never edit `refRange`: it is the reference truth.
 7. `bayaan diff --from <s> --to <s>` again. Under 0.3: back to step 1 for the next window.
 
-Fix cut timing before motion: one late cut makes every later window look wrong. Fix one range at a time and re-run
-`check` after each, since an early timing fix moves every later cut.
+Fix cut timing before motion. Fix one range at a time and re-run `check` after each, since a
+ripple edit moves every later cut. Regenerate any saved `--render` before comparing it again.
 
 ## Reading report.md
 
@@ -144,7 +146,7 @@ have a `metrics.json` with the same data.
   | ssim | 0.05 | Pixels differ | Usually nothing: your content differs on purpose |
 
 - **Worst sub-windows / worst windows:** ranked, with per-component scores. In `check`, each window has hints and
-  `next:` zoom and diff commands.
+  `next:` zoom and diff commands, plus a roll preview when an isolated cut maps to an editable scene boundary.
 - **Hints:** concrete and numeric, for example "Cut at 6.87s in reference is 0.40s late in render (render cut at
   7.27s)", "Render has much less motion 6.10–6.90s", "Render is darker 2.0–3.5s".
 - **Cuts table:** reference and render cut times, offset (`+` = render late) and status (matched, missing, extra).

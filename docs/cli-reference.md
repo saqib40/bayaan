@@ -350,6 +350,33 @@ bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <sco
 bayaan start ~/refs/launch.mp4 video --install --yes
 ```
 
+## `bayaan timeline roll`
+
+Move **one shared cut** while keeping later cuts and total length fixed. If `check` finds a cut
+at 3.40 s instead of 3.00 s and the next cut is already correct, at 30 fps use:
+
+```bash
+bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json
+bayaan timeline roll --from-frame 102 --to-frame 90 --json
+```
+
+Both flags are absolute, zero-based frames: the current and desired first frame of the incoming
+scene. Round each timestamp times **project FPS**, not `check --fps`. The scenes `[0,102)` and
+`[102,180)` become `[0,90)` and `[90,180)`. The outgoing scene loses 12 frames and the incoming
+scene gains 12. To shift everything after the cut instead, use `timeline retime`.
+
+- Review `scene`, `nextScene`, `fromFrame`, `toFrame`, `delta` (signed cut movement), `changes`,
+  `files`, `audio` and `warnings` before applying. `oldDuration` and `newDuration` stay equal.
+  A stale source frame, a gap at the cut, overlapping scenes or a collapsed scene or act fails.
+  A target equal to the current frame does nothing. Replaying the old command after moving the
+  boundary fails because the original cut no longer exists.
+- Act edges exactly at the cut follow it. Beats, reference ranges, time-zero dialogue and all
+  other edges stay fixed. Review scene-local animation and captions, then re-render and recheck.
+- The same `--project`, `--config`, literal timeline and staged audio rules as `timeline retime`
+  apply. Linked music and effects rebuild against the moved boundary. If a previous ripple left
+  `ducking.sourceDurations` on a changed range, the roll stops to avoid moving a voice splice.
+  Replace the voice stems with recordings aligned to the current timeline before clearing that mapping.
+
 ## `bayaan timeline retime`
 
 Resize one scene at its end and move later material by the same number of frames. Run from the
@@ -443,7 +470,7 @@ For a longer edit with dialogue, adapt this recipe to your own media, verified c
 
 - `src/timeline.ts` must export literal `FPS`, `DURATION_IN_FRAMES`, `scenes` and optionally `acts`.
   Each range has a unique `id`, `from` and `durationInFrames`. Project code is never executed.
-  The in-memory builder supports compositions up to 10 minutes. `timeline retime` rebuilds automatically;
+  The in-memory builder supports compositions up to 10 minutes. `timeline retime` and `timeline roll` rebuild automatically;
   rebuild manually after other timeline changes.
 - `act` selects a scene or act ID. Ranges cannot overlap. Gaps and `silence` mute music only.
   `gain` is linear. `srcStart`, `fadeIn`, `fadeOut`, `crossfade` and `hardCutEnd` are seconds;
@@ -620,7 +647,10 @@ bayaan check [--window <seconds>] [--fps <fps>] [--top <n>] [--ref <name|video>]
 Both videos are measured once; windows are scored from those signals.
 
 - Writes `.bayaan/diffs/check/report.md` and `metrics.json`: overall score, the worst windows ranked with hints, and
-  `next:` lines with a ready-made `zoom` and `diff` command for each.
+  `next:` lines with a ready-made `zoom` and `diff` command for each. An isolated early or late cut
+  with an aligned next cut can also get a `timeline roll --dry-run` suggestion when `src/timeline.ts`
+  confirms a movable boundary. This never applies an edit. If comparing a saved render, point
+  `--project` at the matching project and verify the render is current.
 - `--json`: the `metrics.json` content plus `ok`, `outDir`, `files`.
 - Exit: `0` when every window is at or under the threshold; `3` otherwise; `1` / `2` as usual.
 

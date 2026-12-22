@@ -25,14 +25,19 @@ exactly what. Run commands from the Remotion project root (the one `bayaan new` 
    "headline settles in 4 frames in the reference, 12 in mine", "reference holds still 6.1-6.9 s, mine
    keeps drifting", "missing flash frame at 4.47 s".
 6. **Fix it at the source:**
+   - if one cut is late or early and the next is correct, use the `next:` roll preview if present.
+     For a 3.40 s cut that should be at 3.00 s at 30 fps:
+     `bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`. Round render and reference
+     seconds separately at **project FPS**, not the check sampling rate. Verify `scene`, `nextScene`,
+     unchanged total and audio warnings. Repeat without `--dry-run` to apply. If the current cut is
+     absent, recheck the render and timeline; do not guess a nearby boundary;
    - if every later cut should shift together, preview `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`
      with the right ID and new absolute duration. Check total length, removed beats and audio warnings,
-     then repeat without `--dry-run`. Linked audio rebuilds automatically. For an isolated boundary
-     correction, adjust the two neighboring scenes in `src/timeline.ts` instead and rebuild linked audio;
+     then repeat without `--dry-run`. Both commands rebuild linked audio automatically;
    - animation timing, duration or easing: the scene component, with timing relative to the scene start
      and shared easings in `src/theme.ts`;
    - missing or extra element, cut or transition: add or remove it in the scene and the timeline.
-7. **Verify the range:** `bayaan diff --from <s> --to <s>` (exit 0 = under 0.3). Still drifting: back to
+7. **Verify the range:** regenerate any saved `--render` first, then `bayaan diff --from <s> --to <s>` (exit 0 = under 0.3). Still drifting: back to
    step 3 with the new report. Under threshold: back to step 1 for the next window.
 
 ## Rules
@@ -40,9 +45,9 @@ exactly what. Run commands from the Remotion project root (the one `bayaan new` 
 - Never guess without zooming. A hint says where and what kind; only the frames say what to change.
 - Fix timing in `src/timeline.ts`, never with ad hoc frame offsets inside scenes. Never edit `refRange`:
   it is the reference truth.
-- One range at a time. Do not batch fixes across windows; a timing fix early in the video moves every later
+- One range at a time. Do not batch fixes across windows; a ripple edit early in the video moves every later
   cut, so re-run `bayaan check` after each range is fixed.
-- Fix cut timing before motion: a late cut makes every later window look wrong.
+- Fix cut timing before motion: a late cut can look like a motion mismatch.
 - Render length must equal the reference duration; the report's notes say when it does not.
 - Keep the same `--fps` when re-running a diff so the output folder and numbers stay comparable.
 
