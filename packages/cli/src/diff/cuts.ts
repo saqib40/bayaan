@@ -48,6 +48,8 @@ const WEAK_PAIR_COST = 0.5;
 const BASELINE_RADIUS = 4;
 /** Scene score of a frame that repeats the previous one. */
 const DUPLICATE_FRAME_SCORE = 0.01;
+/** A sustained still separates shots; short runs of repeats can be frame-rate conversion. */
+const STATIC_HOLD_SECONDS = 0.25;
 
 /**
  * Cut candidates from per-frame scene scores. A candidate is strong only when it stands out from its
@@ -60,13 +62,18 @@ export function detectCuts(frames: readonly SceneFrame[], minScore = WEAK_CUT_SC
     if (frame.score < minScore) continue;
     const neighbours: number[] = [];
     for (const step of [-1, 1]) {
-      // Repeated frames (score ~0, common in phone footage and frame-rate conversions) say nothing about the local level.
+      // Skip brief duplicates, but never use a cut across a long hold as the local motion baseline.
+      let holdStart: number | undefined;
       for (let j = i + step, taken = 0; j >= 0 && j < frames.length && taken < BASELINE_RADIUS; j += step) {
-        const score = (frames[j] as SceneFrame).score;
-        if (score > DUPLICATE_FRAME_SCORE) {
-          neighbours.push(score);
-          taken += 1;
+        const { time, score } = frames[j]!;
+        if (score <= DUPLICATE_FRAME_SCORE) {
+          holdStart ??= time;
+          if (Math.abs(time - holdStart) >= STATIC_HOLD_SECONDS - 1e-9) break;
+          continue;
         }
+        holdStart = undefined;
+        neighbours.push(score);
+        taken += 1;
       }
     }
     neighbours.sort((a, b) => a - b);

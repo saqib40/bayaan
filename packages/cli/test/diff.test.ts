@@ -70,6 +70,34 @@ describe('detectCuts', () => {
     expect(cuts).toHaveLength(8);
     expect(Math.max(...cuts.map((c) => c.prominence))).toBeLessThan(0.1);
   });
+
+  it.each([24, 30, 60])('does not use a distant cut across a still as the baseline at %i fps', fps => {
+    const montage = (first: number) => detectCuts(Array.from({ length: fps * 4 }, (_, i) => ({
+      time: i / fps, score: i === first || i === 3 * fps ? 0.8 : 0.005,
+    })));
+    const ref = montage(fps);
+    expect(ref.map(c => c.prominence)).toEqual([0.8, 0.8]);
+    for (const frames of [-12, 0, 12]) {
+      const events = matchCuts(ref, montage(fps + frames));
+      expect(events.map(e => e.status)).toEqual(['matched', 'matched']);
+      expect(events[0]?.offset).toBeCloseTo(frames / fps, 3);
+      expect(events[1]?.offset).toBe(0);
+    }
+  });
+
+  it('keeps rapid motion with duplicated frames weak even between static holds', () => {
+    const frames = Array.from({ length: 180 }, (_, i) => ({
+      time: i / 60, score: i >= 60 && i < 120 && i % 3 === 0 ? 0.6 : 0,
+    }));
+    const candidates = detectCuts(frames);
+    expect(candidates).toHaveLength(20);
+    expect(matchCuts(candidates, [])).toEqual([]);
+  });
+
+  it('does not turn a small isolated change on a static background into a cut', () => {
+    const frames = Array.from({ length: 90 }, (_, i) => ({ time: i / 30, score: i === 45 ? 0.2 : 0 }));
+    expect(matchCuts(detectCuts(frames), [])).toEqual([]);
+  });
 });
 
 describe('mergeCuts', () => {

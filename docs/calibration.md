@@ -14,6 +14,13 @@ calibration only.
 | `check` threshold (any window; 2 s windows, 1 s step, 4 fps) | 0.35 |
 | Cut detection | prominence ≥ 0.30 is a cut, ≥ 0.15 only confirms one; match tolerance 0.75 s; offset penalty 0 at ≤ 0.04 s, 1 at ≥ 0.5 s |
 
+For `check` and `diff`, cut prominence is relative to the median of up to four non-repeated
+frames on either side. Short duplicate runs are skipped, but a run of scene scores ≤ 0.01
+spanning at least 0.25 s ends the search in that direction. Otherwise the next cut in a
+still-image montage can become the entire baseline and cancel the first one. This uses
+decoded timestamps, not the coarse sampling FPS. The historical calibration results below
+predate this change; the [PR replay](performance-testing.md) checks static holds separately.
+
 Why these weights:
 
 - Cuts and motion are the timing signals the repair loop is about, and they separate good from broken
