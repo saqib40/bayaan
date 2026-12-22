@@ -57,9 +57,19 @@ export function replay(cli, cwd, { inputs, controls }) {
   const shifted = run('check', '--ref', input('montage'), '--render', control('shifted'));
   const top = shifted.top[0];
   record('montage/localize', top?.from <= 3 && top?.to >= 3.4, { from: top?.from, to: top?.to });
-  const late = shifted.cuts.find(cut => cut.ref === 3);
-  record('montage/diagnose-12-frame-delay', Number.isFinite(late?.offset) && Math.round(late.offset * 30) === 12,
-    { detectedCuts: shifted.cuts.length, offset: late?.offset ?? null }, false);
+  // The second cut stays fixed. Require both pairs so an empty list cannot pass the clean control.
+  function matchesMontage(cuts, firstRender, firstOffset) {
+    const [first, second] = cuts;
+    return cuts.length === 2 &&
+      first.status === 'matched' && first.ref === 3 && first.render === firstRender && first.offset === firstOffset &&
+      second.status === 'matched' && second.ref === 6 && second.render === 6 && second.offset === 0;
+  }
+  record('montage/diagnose-12-frame-delay',
+    shifted.drift && matchesMontage(shifted.cuts, 3.4, 0.4) && top?.hints[0]?.kind === 'cut',
+    { cuts: shifted.cuts, drift: shifted.drift, firstHint: top?.hints[0]?.kind ?? null });
+  const aligned = run('check', '--ref', input('montage'), '--render', input('montage'));
+  record('montage/aligned-cuts', !aligned.drift && matchesMontage(aligned.cuts, 3, 0),
+    { cuts: aligned.cuts, drift: aligned.drift });
 
   const clean = run('check', '--ref', input('typography'), '--render', control('up'));
   record('typography/accept-new-copy', !clean.drift, { drift: clean.drift });
