@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -99,7 +99,21 @@ describe('bayaan remux-audio and patch (#15)', () => {
     const [ff, fp] = await Promise.all([resolveFfmpeg(), resolveFfprobe()]);
     const loudness = await measureAudioLoudness({ ffmpeg: ff.path, ffprobe: fp.path, exec }, out, 1);
     expect(loudness.truePeakDbfs).not.toBeNull();
-    expect(loudness.truePeakDbfs!).toBeLessThanOrEqual(0);
+    expect(loudness.truePeakDbfs!).toBeLessThanOrEqual(-1);
+    expect(res.measured?.truePeakDbfs).toBe(loudness.truePeakDbfs);
+    expect(Math.abs(res.measured!.integratedLufs + 14)).toBeLessThanOrEqual(0.5);
+  }, 30_000);
+
+  it('does not replace the previous export if mastering cannot verify a silent track', async () => {
+    const ffmpeg = await resolveFfmpeg();
+    const silence = path.join(workDir, 'silence.wav');
+    const out = path.join(workDir, 'existing.mp4');
+    writeFileSync(out, 'previous export');
+    const generated = await exec(ffmpeg.path, ['-f', 'lavfi', '-i', 'aevalsrc=0:s=48000:d=3', silence]);
+    expect(generated.exitCode).toBe(0);
+    await expect(remuxAudio({ video: masterVideo, audio: silence, out, loudnorm: '-14' })).rejects.toThrow(/verify/);
+    expect(readFileSync(out, 'utf8')).toBe('previous export');
+    expect(() => buildLoudnormFilter(-14, 1)).toThrow(/true peak/);
   }, 30_000);
 
   it('patches start, interior, and tail frame ranges accurately while keeping audio', async () => {

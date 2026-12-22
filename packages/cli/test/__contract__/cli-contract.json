@@ -3690,6 +3690,28 @@
               "null"
             ]
           },
+          "measured": {
+            "type": "object",
+            "properties": {
+              "integratedLufs": {
+                "type": "number"
+              },
+              "truePeakDbfs": {
+                "type": "number"
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "integratedLufs",
+              "truePeakDbfs",
+              "passes"
+            ],
+            "additionalProperties": false
+          },
           "elapsedMs": {
             "type": "number"
           },

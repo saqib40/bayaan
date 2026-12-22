@@ -358,8 +358,13 @@ bayaan remux-audio --video <file> --out <file> [--audio <file>] [--project <dir>
 ```
 
 - Uses `-c:v copy` and verifies output `frameCount` matches input.
-- With `--loudnorm`, applies `loudnorm` followed by `alimiter=...:level=disabled` so auto-makeup gain never clips true peaks.
-- `--json`: `{ ok, video, out, audioSource, duration, frameCount, inputFrameCount, frameCountMatch, loudnorm, truePeakDbfs, elapsedMs, warnings }`.
+- With `--loudnorm` (−70 to −5 LUFS), applies `loudnorm` followed by `alimiter=...:level=disabled`.
+  The mastered track is padded or trimmed to the video length. Bayaan measures the encoded export
+  with `ebur128` and retries from the original up to five passes. It refuses to replace the output
+  if the true peak cannot be verified below the ceiling (−9 to 0 dBTP, default −1), including
+  silent input. A loudness miss over 0.5 LU is a warning; peak safety takes priority.
+- `--json`: `{ ok, video, out, audioSource, duration, frameCount, inputFrameCount, frameCountMatch, loudnorm, truePeakDbfs, measured?, elapsedMs, warnings }`.
+  `measured` contains `integratedLufs`, `truePeakDbfs` and `passes` when mastering is enabled.
 
 ## `bayaan patch`
 

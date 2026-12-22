@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { masterAudio, measurementSchema } from '../audio/master.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
@@ -9,7 +10,7 @@ import { runFfmpeg, type MediaTools } from '../media/tools.js';
 import type { Output } from '../output.js';
 import { parseCompositions, selectComposition } from '../render/range.js';
 import { compositionsArgs, resolveRemotionCli, type RemotionCliLookup } from '../render/remotion.js';
-import { assertCompositionMatchesVideo, buildLoudnormFilter, probeExactVideo } from '../render/splice.js';
+import { assertCompositionMatchesVideo, probeExactVideo } from '../render/splice.js';
 import { displayPath } from '../workspace.js';
 import { parseZoomNumber } from '../zoom/range.js';
 import { DEFAULT_ENTRY } from './render-range.js';
@@ -43,6 +44,7 @@ export const remuxAudioResultSchema = z.object({
   frameCountMatch: z.boolean(),
   loudnorm: z.number().nullable(),
   truePeakDbfs: z.number().nullable(),
+  measured: measurementSchema.optional(),
   elapsedMs: z.number(),
   warnings: z.array(z.string()),
 });
@@ -113,19 +115,23 @@ export async function remuxAudio(
       '-c:v', 'copy',
       '-c:a', 'aac',
       '-b:a', '192k',
-      ...(loudnorm !== null ? ['-af', buildLoudnormFilter(loudnorm, truePeakDbfs ?? -1.0)] : []),
-      '-shortest',
       '-movflags', '+faststart',
-      tempOut,
     ];
-    await runFfmpeg(tools, ffmpegArgs, 'remuxing audio onto video');
-    await rename(tempOut, outPath);
+    let measured;
+    if (loudnorm !== null) {
+      measured = await masterAudio(tools, ffmpegArgs, tempOut, 1,
+        { targetLufs: loudnorm, truePeakDb: truePeakDbfs ?? -1 }, warnings,
+        Math.round(inputInfo.frameCount / inputInfo.fps * 48000));
+    } else {
+      await runFfmpeg(tools, [...ffmpegArgs, '-shortest', tempOut], 'remuxing audio onto video');
+    }
 
-    const outInfo = await probeExactVideo(tools, outPath);
+    const outInfo = await probeExactVideo(tools, tempOut);
     const frameCountMatch = outInfo.frameCount === inputInfo.frameCount;
     if (!frameCountMatch) {
       warnings.push(`Output frame count (${outInfo.frameCount}) differs from input (${inputInfo.frameCount}).`);
     }
+    await rename(tempOut, outPath);
 
     return remuxAudioResultSchema.parse({
       ok: true,
@@ -138,6 +144,7 @@ export async function remuxAudio(
       frameCountMatch,
       loudnorm,
       truePeakDbfs,
+      measured,
       elapsedMs: Date.now() - started,
       warnings,
     });
@@ -162,8 +169,8 @@ export async function runRemuxAudio(
     `Remuxed audio (${result.audioSource}) → ${result.out} ` +
       `(${result.frameCount} frames · ${result.duration}s · ${(result.elapsedMs / 1000).toFixed(1)}s)`,
   );
-  if (result.loudnorm !== null) {
-    output.info(`  loudnorm ${result.loudnorm} LUFS · limiter TP <= ${result.truePeakDbfs ?? -1} dBFS (level=disabled)`);
+  if (result.measured) {
+    output.info(`  measured ${result.measured.integratedLufs} LUFS · ${result.measured.truePeakDbfs} dBTP (${result.measured.passes} passes)`);
   }
   for (const warning of result.warnings) output.info(`  warn   ${warning}`);
   return ExitCode.Ok;

@@ -26,13 +26,20 @@ export function parseFrameRange(raw: string): { start: number; end: number } {
   return { start, end };
 }
 
-/**
- * Builds an ffmpeg `loudnorm` + `alimiter` filter chain with `level=disabled` so auto-makeup gain
- * never pushes true peaks back above 0 dBFS.
- */
-export function buildLoudnormFilter(targetLufs: number, truePeakDbfs: number): string {
-  const linearLimit = Math.min(1, Math.max(0.01, 10 ** (truePeakDbfs / 20)));
-  return `loudnorm=I=${targetLufs}:TP=${truePeakDbfs}:LRA=11,alimiter=limit=${linearLimit.toFixed(6)}:attack=5:release=50:level=disabled`;
+/** Control the post-normalization level without re-enabling the limiter's makeup gain. */
+export function buildLoudnormFilter(targetLufs: number, truePeakDbfs: number, gainDb = 0, headroomDb = 0): string {
+  if (!(targetLufs >= -70 && targetLufs <= -5 && truePeakDbfs >= -9 && truePeakDbfs <= 0)) {
+    throw new BayaanError('Mastering needs -70 to -5 LUFS and a true peak between -9 and 0 dBTP.');
+  }
+  const limit = 10 ** ((truePeakDbfs - headroomDb) / 20);
+  // loudnorm can output 192 kHz. Account for alimiter's five-ms lookahead even
+  // on the bundled ffmpeg versions without the latency option.
+  return [
+    `loudnorm=I=${targetLufs}:TP=${truePeakDbfs}:LRA=11`, 'aresample=48000',
+    `volume=${gainDb.toFixed(2)}dB`, 'apad=pad_len=239',
+    `alimiter=limit=${limit.toFixed(6)}:attack=5:release=50:level=disabled`,
+    'atrim=start_sample=239', 'asetpts=PTS-STARTPTS',
+  ].join(',');
 }
 
 /** Probes exact frame count, dimensions, fps, duration, and audio presence via ffprobe. */
