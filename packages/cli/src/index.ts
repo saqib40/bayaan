@@ -27,6 +27,9 @@ export {
 export { assertNoSymlinkWithin, assertNoSymlinksInTree, isWithin } from './safety.js';
 export { flattenText } from './text.js';
 export { createOutput, type Output } from './output.js';
+export { profileAudio, audioProfileSchema, type AudioProfile } from './audio/profile.js';
+export { searchMusic, musicSearchSchema, type MusicSearch } from './audio/search.js';
+export { buildAudio, audioBuildSchema, audioConfigSchema } from './commands/audio-build.js';
 export { collectDoctorReport, doctorReportSchema, runDoctor, type DoctorReport } from './commands/doctor.js';
 export {
   initProject,

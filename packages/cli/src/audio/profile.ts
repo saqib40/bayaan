@@ -12,7 +12,10 @@ import { displayPath } from '../workspace.js';
 
 const rangeSchema = z.object({ from: z.number().nonnegative(), to: z.number().positive() });
 const windowSchema = rangeSchema.extend({ rmsDb: z.number(), peakDb: z.number() });
-const sectionSchema = rangeSchema.extend({
+const sectionSchema = z.object({
+  start: z.number().nonnegative(),
+  end: z.number().positive(),
+  avgDb: z.number(),
   label: z.enum(['intro', 'buildup', 'drop', 'breakdown', 'climax']),
 });
 
@@ -43,6 +46,7 @@ export function suggestSections(curve: readonly z.infer<typeof windowSchema>[]):
   const hasContrast = curve.some((point) => loudest.rmsDb - point.rmsDb >= 3);
 
   const sections: Section[] = [];
+  let powerSeconds = 0;
   for (const [i, point] of curve.entries()) {
     const previous = curve[i - 1];
     const last = sections.at(-1);
@@ -56,8 +60,15 @@ export function suggestSections(curve: readonly z.infer<typeof windowSchema>[]):
       else if (change >= 6 && (!next || next.rmsDb <= point.rmsDb + 1)) label = 'drop';
       else if (change >= 1) label = 'buildup';
     }
-    if (last?.label === label) last.to = point.to;
-    else sections.push({ label, from: point.from, to: point.to });
+    const energy = (point.to - point.from) * 10 ** (point.rmsDb / 10);
+    if (last?.label === label) {
+      powerSeconds += energy;
+      last.end = point.to;
+      last.avgDb = reportDb(10 * Math.log10(powerSeconds / (last.end - last.start)));
+    } else {
+      powerSeconds = energy;
+      sections.push({ label, start: point.from, end: point.to, avgDb: point.rmsDb });
+    }
   }
   return sections;
 }

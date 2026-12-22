@@ -2,6 +2,10 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
+import { profileAudio } from './audio/profile.js';
+import { searchMusic } from './audio/search.js';
+import { buildAudio } from './commands/audio-build.js';
+import { flattenText } from './text.js';
 import { runAnalyze } from './commands/analyze.js';
 import { runAudit } from './commands/audit.js';
 import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
@@ -70,6 +74,46 @@ export function createProgram(): Command {
     )
     .action(async (options: InitOptions, command: Command) => {
       process.exitCode = await runInit(outputFor(command), options);
+    });
+
+  const audio = program.command('audio').description('Profile tracks and build timeline-linked score and effects');
+  audio.command('profile')
+    .description('Measure BPM, RMS, peaks and candidate song sections for a local track')
+    .argument('<track>', 'local audio or video file')
+    .option('--window <seconds>', 'energy window (0.1–60 seconds)', '10')
+    .action(async (track: string, options: { window: string }, command: Command) => {
+      const output = outputFor(command);
+      const result = await profileAudio(track, Number(options.window));
+      output.result(result);
+      output.info(`${result.durationSeconds}s · ${result.bpm ?? 'unknown'} BPM · RMS ${result.rmsDb} dBFS · peak ${result.peakDb} dBFS`);
+      for (const section of result.sections) output.info(`  ${section.start}–${section.end}s ${section.label} (${section.avgDb} dBFS)`);
+    });
+  audio.command('build')
+    .description('Compile score, SFX, dialogue and credits against src/timeline.ts')
+    .option('--project <dir>', 'Remotion project directory', '.')
+    .option('--config <file>', 'project-relative JSON recipe', '.bayaan/audio.json')
+    .action(async (options: { project: string; config: string }, command: Command) => {
+      const output = outputFor(command);
+      const result = await buildAudio(options.config, options.project);
+      output.result(result);
+      output.info(`Built ${result.samples} samples at ${result.sampleRate} Hz → ${Object.values(result.files).join(', ')}`);
+      if (result.measured) output.info(`  ${result.measured.integratedLufs} LUFS · ${result.measured.truePeakDbfs} dBTP`);
+      for (const warning of result.warnings) output.info(`  warn   ${warning}`);
+    });
+
+  program.command('music').description('Discover music metadata online (explicit opt-in)')
+    .command('search')
+    .description('Send a query to Openverse for CC0 and CC BY music metadata; verify licenses before use')
+    .argument('<query>', 'search terms')
+    .option('--limit <count>', 'maximum results (1–20)', '10')
+    .action(async (query: string, options: { limit: string }, command: Command) => {
+      const output = outputFor(command);
+      const result = await searchMusic(query, Number(options.limit));
+      output.result(result);
+      output.info(`${result.results.length} Openverse results. Verify rights and attribution at the source.`);
+      for (const item of result.results) {
+        output.info(flattenText(`  ${item.title} — ${item.creator ?? 'unknown'} · ${item.license} · ${item.landingUrl}`));
+      }
     });
 
   program

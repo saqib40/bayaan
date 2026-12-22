@@ -1,0 +1,184 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, lstatSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import type { AuditFinding } from '../commands/audit.js';
+import { BayaanError } from '../errors.js';
+
+const MANIFEST = '.bayaan/audio-licenses.json';
+const CREDITS = '.bayaan/CREDITS.md';
+const BED = 'public/audio/score_bed.wav';
+const MIX = 'public/audio/mix.wav';
+
+const text = z.string().trim().min(1);
+export const licenseSchema = z.strictObject({
+  title: text,
+  artist: text,
+  sourceUrl: z.httpUrl(),
+  license: text,
+  creditLine: text,
+});
+
+function isRelativeFile(file: string): boolean {
+  return !/[\\:\0]/.test(file) && file.split('/').every((part) => part && part !== '.' && part !== '..');
+}
+
+const identity = z.strictObject({
+  file: z.string().refine(isRelativeFile),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const generated = identity.extend({ file: z.literal(BED), source: identity, mixSha256: identity.shape.sha256.optional() });
+// An unlicensed build records only the file identities. Adding the five license fields by
+// hand is equivalent to providing them to the builder; partial metadata is never sufficient.
+const manifestSchema = z.strictObject({
+  tracks: z.array(z.union([
+    generated.extend(licenseSchema.shape),
+    generated,
+    identity.extend(licenseSchema.shape),
+  ])).refine((tracks) => new Set(tracks.map((t) => t.file)).size === tracks.length),
+});
+type Track = z.infer<typeof manifestSchema>['tracks'][number];
+
+/** Require plain files inside the project, including for reads of hand-edited manifests. */
+export function projectFile(projectDir: string, file: string): string {
+  if (!isRelativeFile(file)) throw new BayaanError(`Unsafe project-relative path: ${file}`);
+  let current = projectDir;
+  const parts = file.split('/');
+  for (const [i, part] of parts.entries()) {
+    current = path.join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (stat && (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile() || stat.nlink > 1)) {
+      throw new BayaanError(`Expected a regular project file without links: ${file}`);
+    }
+  }
+  return current;
+}
+
+async function sha256(projectDir: string, file: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(projectFile(projectDir, file))) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+async function readTracks(projectDir: string): Promise<Track[]> {
+  try {
+    const json = await readFile(projectFile(projectDir, MANIFEST), 'utf8');
+    return manifestSchema.parse(JSON.parse(json)).tracks;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new BayaanError(`Cannot read ${MANIFEST}; check paths, unique files, hashes and license fields.`, undefined, { cause: error });
+  }
+}
+
+async function hashesMatch(projectDir: string, track: Track, file = track.file): Promise<boolean> {
+  try {
+    if (file !== track.file && 'source' in track && file === track.source.file) {
+      return await sha256(projectDir, file) === track.source.sha256;
+    }
+    if (await sha256(projectDir, track.file) !== track.sha256) return false;
+    if (!('source' in track)) return file === track.file;
+    if (await sha256(projectDir, track.source.file) !== track.source.sha256) return false;
+    return file === BED || (file === MIX && track.mixSha256 === await sha256(projectDir, MIX));
+  } catch {
+    return false;
+  }
+}
+
+export async function recordMusicLicense(
+  projectDir: string,
+  src: string,
+  license: z.infer<typeof licenseSchema> | undefined,
+  stagingDir?: string,
+): Promise<string[]> {
+  const previous = await readTracks(projectDir);
+  const tracks = previous.filter((t) => t.file !== BED);
+  const source = { file: src, sha256: await sha256(projectDir, src) };
+  const outputHash = (file: string) => stagingDir
+    ? sha256(stagingDir, path.basename(file)) : sha256(projectDir, file);
+  const bedSha256 = await outputHash(BED);
+  const mixSha256 = await outputHash(MIX).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  const warnings: string[] = [];
+  const oldBed = previous.find((t) => t.file === BED);
+  // Do not erase a hand-entered license on an identical rebuild, or carry it to new bytes.
+  if (!license && oldBed && 'license' in oldBed && 'source' in oldBed &&
+    oldBed.source.file === src && oldBed.source.sha256 === source.sha256 && oldBed.sha256 === bedSha256) {
+    tracks.push({ ...oldBed, mixSha256 });
+    warnings.push(`No music license supplied; retained the matching entry in ${MANIFEST}.`);
+  } else {
+    tracks.push({
+      file: BED, sha256: bedSha256, source, mixSha256,
+      ...(license && licenseSchema.parse(license)),
+    });
+    if (!license) warnings.push(`No music license supplied for ${src}; add attribution and license details to ${MANIFEST}.`);
+  }
+
+  const credits = new Set<string>();
+  for (const track of tracks) {
+    if (!('license' in track)) continue;
+    if (track.file === BED || await hashesMatch(projectDir, track)) {
+      credits.add(`${track.creditLine}\n${track.sourceUrl}`);
+    } else {
+      warnings.push(`Omitting stale credit for ${track.file}; check ${MANIFEST}.`);
+    }
+  }
+  const manifest = stagingDir ? projectFile(stagingDir, path.basename(MANIFEST)) : projectFile(projectDir, MANIFEST);
+  const creditsFile = stagingDir ? projectFile(stagingDir, path.basename(CREDITS)) : projectFile(projectDir, CREDITS);
+  await mkdir(path.dirname(manifest), { recursive: true });
+  await writeFile(manifest, `${JSON.stringify({ tracks }, null, 2)}\n`);
+  await writeFile(creditsFile, ['# Music credits', ...credits].join('\n\n') + '\n');
+  return warnings;
+}
+
+const NON_MUSIC = /(?:^|\/)(?:vo|voice[-_ ]?over|voice|dialogue|narration|speech|sfx|fx|sound[-_ ]?effects?|sub_hit|riser|whoosh|ui_pop|tick)(?=[/._\d -])/i;
+
+export async function auditAudioLicenses(
+  projectDir: string,
+  imports: { file: string; line: number; asset: string }[],
+): Promise<AuditFinding[]> {
+  const findings: AuditFinding[] = [];
+  const seen = new Set<string>();
+  let tracks: Track[] | undefined;
+  let invalidManifest = false;
+  for (const usage of imports) {
+    const { asset } = usage;
+    if (seen.has(asset)) continue;
+    seen.add(asset);
+    if (/^audio\/reference\.[^/]+$/i.test(asset)) {
+      findings.push({
+        ...usage, severity: 'warning', code: 'reference-audio',
+        message: `public/${asset} is a reference timing guide; replace it with licensed music before publishing.`,
+      });
+      continue;
+    }
+    if (NON_MUSIC.test(asset) || invalidManifest) continue;
+    if (!tracks) {
+      try {
+        tracks = await readTracks(projectDir);
+      } catch (error) {
+        findings.push({ severity: 'warning', code: 'audio-license-missing', message: (error as Error).message, file: MANIFEST });
+        invalidManifest = true;
+        continue;
+      }
+    }
+    const file = `public/${asset}`;
+    // A generated mix carries the bed's license, not an independent claim of authorization.
+    const track = tracks.find((t) => t.file === file) ??
+      tracks.find((t) => 'source' in t && (file === MIX || file === t.source.file));
+    if (!track || !('license' in track)) {
+      findings.push({
+        ...usage, severity: 'warning', code: 'audio-license-missing',
+        message: `Missing music license for ${file}; add a verified entry to ${MANIFEST}.`,
+      });
+    } else if (!await hashesMatch(projectDir, track, file)) {
+      findings.push({
+        ...usage, severity: 'warning', code: 'audio-license-stale',
+        message: `Music file or source for ${file} is missing or changed; verify its license and update ${MANIFEST}.`,
+      });
+    }
+  }
+  return findings;
+}

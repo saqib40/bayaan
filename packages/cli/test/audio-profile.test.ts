@@ -14,18 +14,18 @@ describe('audio section suggestions', () => {
 
   it('merges ranges and distinguishes a local drop from the loudest passage', () => {
     expect(suggestSections(curve(-38, -38, -33, -30, -14, -27, -8))).toEqual([
-      { label: 'intro', from: 0, to: 20 },
-      { label: 'buildup', from: 20, to: 40 },
-      { label: 'drop', from: 40, to: 50 },
-      { label: 'breakdown', from: 50, to: 60 },
-      { label: 'climax', from: 60, to: 70 },
+      { label: 'intro', start: 0, end: 20, avgDb: -38 },
+      { label: 'buildup', start: 20, end: 40, avgDb: -31.25 },
+      { label: 'drop', start: 40, end: 50, avgDb: -14 },
+      { label: 'breakdown', start: 50, end: 60, avgDb: -27 },
+      { label: 'climax', start: 60, end: 70, avgDb: -8 },
     ]);
   });
 
   it('does not invent changes for empty, silent or steady audio', () => {
     expect(suggestSections([])).toEqual([]);
     expect(suggestSections(curve(-96, -96))).toEqual([]);
-    expect(suggestSections(curve(-20, -20.1, -19.9))).toEqual([{ label: 'intro', from: 0, to: 30 }]);
+    expect(suggestSections(curve(-20, -20.1, -19.9))).toEqual([{ label: 'intro', start: 0, end: 30, avgDb: -20 }]);
   });
 });
 

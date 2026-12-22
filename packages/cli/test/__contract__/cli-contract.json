@@ -59,6 +59,8 @@
     "Commands:",
     "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
+    "  audio                          Profile tracks and build timeline-linked score and effects",
+    "  music                          Discover music metadata online (explicit opt-in)",
     "  tracks <files...>              Profile audio streams across raw multi-track media files (silent, duplicate, or",
     "                                 distinct)",
     "  sync [options] <targets...>    Align multi-POV media files onto a master clock via FFT envelope correlation and",
@@ -628,6 +630,449 @@
           "gitignore",
           "summary",
           "nextSteps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "audio profile",
+      "description": "Measure BPM, RMS, peaks and candidate song sections for a local track",
+      "arguments": [
+        {
+          "name": "track",
+          "description": "local audio or video file",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--window <seconds>",
+          "long": "--window",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "10",
+          "choices": null,
+          "description": "energy window (0.1–60 seconds)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan audio profile [options] <track>",
+        "",
+        "Measure BPM, RMS, peaks and candidate song sections for a local track",
+        "",
+        "Arguments:",
+        "  track               local audio or video file",
+        "",
+        "Options:",
+        "  --window <seconds>  energy window (0.1–60 seconds) (default: \"10\")",
+        "  -h, --help          display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "track": {
+            "type": "string"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "windowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "bpm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rmsDb": {
+            "type": "number"
+          },
+          "peakDb": {
+            "type": "number"
+          },
+          "curve": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "to": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "rmsDb": {
+                  "type": "number"
+                },
+                "peakDb": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "rmsDb",
+                "peakDb"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "avgDb": {
+                  "type": "number"
+                },
+                "label": {
+                  "type": "string",
+                  "enum": [
+                    "intro",
+                    "buildup",
+                    "drop",
+                    "breakdown",
+                    "climax"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "avgDb",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "track",
+          "durationSeconds",
+          "windowSeconds",
+          "bpm",
+          "rmsDb",
+          "peakDb",
+          "curve",
+          "sections"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "audio build",
+      "description": "Compile score, SFX, dialogue and credits against src/timeline.ts",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".",
+          "choices": null,
+          "description": "Remotion project directory"
+        },
+        {
+          "flags": "--config <file>",
+          "long": "--config",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".bayaan/audio.json",
+          "choices": null,
+          "description": "project-relative JSON recipe"
+        }
+      ],
+      "help": [
+        "Usage: bayaan audio build [options]",
+        "",
+        "Compile score, SFX, dialogue and credits against src/timeline.ts",
+        "",
+        "Options:",
+        "  --project <dir>  Remotion project directory (default: \".\")",
+        "  --config <file>  project-relative JSON recipe (default: \".bayaan/audio.json\")",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "files": {
+            "type": "object",
+            "properties": {
+              "bed": {
+                "type": "string"
+              },
+              "sfx": {
+                "type": "string"
+              },
+              "mix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "bed",
+              "sfx",
+              "mix"
+            ],
+            "additionalProperties": false
+          },
+          "sampleRate": {
+            "type": "number"
+          },
+          "samples": {
+            "type": "number"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "act": {
+                  "type": "string"
+                },
+                "startSample": {
+                  "type": "number"
+                },
+                "endSample": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "act",
+                "startSample",
+                "endSample"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ducking": {
+            "type": "object",
+            "properties": {
+              "activeSeconds": {
+                "type": "number"
+              },
+              "voiceOverMusicDb": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "activeSeconds",
+              "voiceOverMusicDb"
+            ],
+            "additionalProperties": false
+          },
+          "measured": {
+            "type": "object",
+            "properties": {
+              "integratedLufs": {
+                "type": "number"
+              },
+              "truePeakDbfs": {
+                "type": "number"
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "integratedLufs",
+              "truePeakDbfs",
+              "passes"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "files",
+          "sampleRate",
+          "samples",
+          "sections",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "music search",
+      "description": "Send a query to Openverse for CC0 and CC BY music metadata; verify licenses before use",
+      "arguments": [
+        {
+          "name": "query",
+          "description": "search terms",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--limit <count>",
+          "long": "--limit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "10",
+          "choices": null,
+          "description": "maximum results (1–20)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan music search [options] <query>",
+        "",
+        "Send a query to Openverse for CC0 and CC BY music metadata; verify licenses before use",
+        "",
+        "Arguments:",
+        "  query            search terms",
+        "",
+        "Options:",
+        "  --limit <count>  maximum results (1–20) (default: \"10\")",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "provider": {
+            "type": "string",
+            "const": "openverse"
+          },
+          "query": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "creator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "license": {
+                  "type": "string",
+                  "enum": [
+                    "CC0",
+                    "CC-BY"
+                  ]
+                },
+                "licenseVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseUrl": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "landingUrl": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "attribution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "durationSeconds": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "title",
+                "creator",
+                "license",
+                "licenseVersion",
+                "licenseUrl",
+                "landingUrl",
+                "attribution",
+                "durationSeconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "provider",
+          "query",
+          "results"
         ],
         "additionalProperties": false
       }
@@ -4077,6 +4522,9 @@
                     "asset-missing",
                     "eof-overflow",
                     "audio-truncated",
+                    "reference-audio",
+                    "audio-license-missing",
+                    "audio-license-stale",
                     "duplicate-clip",
                     "audio-overlap",
                     "remotion-version-mismatch",

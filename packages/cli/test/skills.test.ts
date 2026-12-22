@@ -53,7 +53,7 @@ interface Invocation {
 function bayaanInvocations(snippet: string): Invocation[] {
   const invocations: Invocation[] = [];
   for (const segment of snippet.replace(/\s#.*$/, '').split(/&&|\|\||;|\|/)) {
-    const match = /(?:^|[\s(])bayaan\s+([a-z][a-z-]*)(.*)$/.exec(segment);
+    const match = /(?:^|[\s(])bayaan\s+((?:(?:audio|music) )?[a-z][a-z-]*)(.*)$/.exec(segment);
     if (!match) continue;
     invocations.push({ command: match[1] as string, flags: [...(match[2] as string).matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)].map((m) => m[1] as string) });
   }
@@ -62,9 +62,13 @@ function bayaanInvocations(snippet: string): Invocation[] {
 
 const program = createProgram();
 const globalFlags = new Set(['--help', ...program.options.map((option) => option.long as string)]);
-const commands = new Map<string, Command>(program.commands.map((command) => [command.name(), command]));
+const commands = new Map<string, Command>();
+for (const command of program.commands) {
+  commands.set(command.name(), command);
+  for (const sub of command.commands) commands.set(`${command.name()} ${sub.name()}`, sub);
+}
 const flagsOf = (command: Command) => new Set([...globalFlags, ...command.options.map((option) => option.long as string)]);
-const allFlags = new Set([...globalFlags, ...program.commands.flatMap((command) => command.options.map((option) => option.long as string))]);
+const allFlags = new Set([...globalFlags, ...Array.from(commands.values()).flatMap((command) => command.options.map((option) => option.long as string))]);
 
 describe('skills', () => {
   it('ships the v1 skill set', () => {
