@@ -158,15 +158,55 @@ export function scanTsxMediaUsages(source: string, relativeFile: string): MediaU
   return usages;
 }
 
+type AudioImport = Pick<MediaUsage, 'file' | 'line' | 'asset'>;
+
+// Preserve source locations, quoted paths and URLs while ignoring disabled scaffold code.
+function withoutComments(source: string): string {
+  return source.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    (text) => text.startsWith('/') ? text.replace(/[^\n]/g, ' ') : text);
+}
+
+/** Resolve only the scaffold's literal timeline settings, never execute project code. */
+function timelineAudio(projectDir: string): Map<string, string> {
+  const values = new Map<string, string>();
+  try {
+    const timeline = withoutComments(readFileSync(path.join(projectDir, 'src/timeline.ts'), 'utf8'));
+    const ref = /^\s*export\s+const\s+reference\s*=\s*\{([^{}]*)\}/m.exec(timeline)?.[1];
+    const audio = /(?:^|,|\n)\s*audio\s*:\s*["'`]([^"'`]+)["'`]/.exec(ref ?? '')?.[1];
+    const music = /^\s*export\s+const\s+music(?:\s*:[^=]+)?\s*=\s*["'`]([^"'`]+)["'`]/m.exec(timeline)?.[1];
+    if (audio) values.set('reference.audio', audio);
+    if (music) values.set('music', music);
+  } catch {
+    // No scaffold timeline.
+  }
+  return values;
+}
+
+/** Include staticFile calls outside JSX (e.g. a shared track constant) and public asset imports. */
+function scanAudioImports(source: string, file: string, timeline: Map<string, string>): AudioImport[] {
+  const imports: AudioImport[] = [];
+  const pattern = /\bstaticFile\s*\(\s*(?:["'`]([^"'`]+)["'`]|(reference\.audio|music))\s*\)|\b(?:from|import)\s*["'](?:\.\.?\/|\/)*public\/([^"']+)["']|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+  for (const match of source.matchAll(pattern)) {
+    const value = match[1] ?? timeline.get(match[2] ?? '') ?? match[3];
+    if (!value || value.includes('${') || !/\.(?:mp3|m4a|wav|aac|ogg|opus|flac|aiff?|weba)$/i.test(value)) continue;
+    imports.push({ file, line: lineOf(source, match.index), asset: value.replace(/^\/+/, '') });
+  }
+  return imports;
+}
+
 /** Scans all source files under `<projectDir>/src/` for Remotion media usages. */
-export function scanProjectMedia(projectDir: string): { fps: number; usages: MediaUsage[] } {
+export function scanProjectMedia(projectDir: string): { fps: number; usages: MediaUsage[]; audioImports: AudioImport[] } {
   const fps = detectProjectFps(projectDir);
   const srcDir = path.join(projectDir, 'src');
   const files = collectSourceFiles(statSync(srcDir, { throwIfNoEntry: false })?.isDirectory() ? srcDir : projectDir);
   const usages: MediaUsage[] = [];
+  const audioImports: AudioImport[] = [];
+  const timeline = timelineAudio(projectDir);
   for (const file of files) {
     const rel = path.relative(projectDir, file).split(path.sep).join('/');
-    usages.push(...scanTsxMediaUsages(readFileSync(file, 'utf8'), rel));
+    const source = withoutComments(readFileSync(file, 'utf8'));
+    usages.push(...scanTsxMediaUsages(source, rel));
+    audioImports.push(...scanAudioImports(source, rel, timeline));
   }
-  return { fps, usages };
+  return { fps, usages, audioImports };
 }

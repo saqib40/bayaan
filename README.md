@@ -111,6 +111,14 @@ Skills: `bayaan-workflow` (phases and gates), `bayaan-analyze` (style spec), `ba
 fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer to the official
 `remotion-best-practices` skill.
 
+## Audio editing
+
+Use `bayaan audio profile <track> --json` to find energy changes in local music. Map sections and
+effects to scene IDs in `.bayaan/audio.json`, then run `bayaan audio build --json` after timing edits.
+It writes music and effects stems, a mix with optional dialogue ducking and mastering, and credits.
+See the [audio recipe](docs/cli-reference.md#bayaan-audio-build). Only the optional
+`bayaan music search` command sends a music query to Openverse.
+
 ## Requirements
 
 - **Node.js 20+.**

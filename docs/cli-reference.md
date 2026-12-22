@@ -32,6 +32,8 @@ the Remotion project root that `bayaan new` created (it gets its own copy of the
 | `.bayaan/renders/<from>-<to>@<fps>/` | `render-range` (also used internally by `diff` and `check`) |
 | `.bayaan/diffs/<from>-<to>@<fps>/` | `diff` |
 | `.bayaan/diffs/check/` | `check` |
+| `.bayaan/audio.json` | your audio recipe, read by `audio build` |
+| `.bayaan/audio-licenses.json`, `.bayaan/CREDITS.md` | `audio build` (license manifest and generated credits) |
 | `.bayaan/style-spec.md`, `.bayaan/brief.md` | your agent (skills), not the CLI |
 
 ## Exit codes
@@ -348,6 +350,95 @@ bayaan start <video> [dir] [--name <name>] [--fps <fps>] [--scene-threshold <sco
 bayaan start ~/refs/launch.mp4 video --install --yes
 ```
 
+## `bayaan audio profile`
+
+```bash
+bayaan audio profile work/music/theme.wav --window 10 --json
+```
+
+Measures the first local audio stream offline. `--window` accepts 0.1–60 seconds (default 10).
+`--json` returns `durationSeconds`, estimated `bpm` (or `null`), `rmsDb`, `peakDb`, a `curve` of
+`{ from, to, rmsDb, peakDb }` windows and candidate `sections` with `{ start, end, label, avgDb }`
+(times in seconds, duration-weighted RMS level).
+Levels are dBFS with a −96 dB floor. These are sample peaks, not mastered true peaks.
+An `intro`, `buildup`, `drop`, `breakdown` or `climax` is an energy-based suggestion; listen before choosing cuts.
+
+## `bayaan audio build`
+
+```bash
+bayaan audio build --project . --config .bayaan/audio.json --json
+```
+
+Both options above show their defaults. Use project-relative paths with forward slashes, without
+links or `..`. For a single scene, start with
+`{"music":{"src":"work/music/theme.wav","sections":[{"act":"scene01"}]}}`.
+For a longer edit with dialogue, adapt this recipe to your own media, verified credits and scene IDs:
+
+```json
+{
+  "music": {
+    "src": "work/music/theme.wav",
+    "license": {
+      "title": "Example track", "artist": "Example artist",
+      "sourceUrl": "https://example.org/track", "license": "CC BY 4.0",
+      "creditLine": "Example track by Example artist, CC BY 4.0 (edited)"
+    },
+    "sections": [
+      { "act": "scene01", "srcStart": 4, "gain": 0.7, "fadeIn": 0.1 },
+      { "act": "scene02", "srcStart": 41, "crossfade": 0.2, "lowpassHz": 3200, "fadeOut": 0.1 },
+      { "act": "scene03", "mode": "silence" },
+      { "act": "scene04", "srcStart": 80, "hardCutEnd": 0.25 }
+    ]
+  },
+  "sfx": [
+    { "type": "sub_hit", "at": "scene01.start" },
+    { "type": "whoosh", "before": "scene02.start", "offsetS": -0.1 },
+    { "type": "riser", "during": "scene02" },
+    { "type": "tick", "during": "scene04", "everyS": 1, "gain": 0.25 }
+  ],
+  "ducking": { "under": ["vo_*"], "amountDb": -6, "lowpassHz": 3200 },
+  "master": { "targetLufs": -14, "truePeakDb": -1.2 }
+}
+```
+
+- `src/timeline.ts` must export literal `FPS`, `DURATION_IN_FRAMES`, `scenes` and optionally `acts`.
+  Each range has a unique `id`, `from` and `durationInFrames`. Project code is never executed.
+  The in-memory builder supports compositions up to 10 minutes. Rebuild after timing changes.
+- `act` selects a scene or act ID. Ranges cannot overlap. Gaps and `silence` mute music only.
+  `gain` is linear. `srcStart`, `fadeIn`, `fadeOut`, `crossfade` and `hardCutEnd` are seconds;
+  `hardCutEnd` mutes the end of the range. Put `crossfade` on the incoming section: the previous
+  source must extend past the cut by that amount. Do not also fade either side of that cut.
+- Optional `sfx` synthesizes `sub_hit`, `whoosh`, `riser`, `ui_pop` or `tick`. Use `at` or
+  `before` with `id.start` or `id.end` (`before` defaults to −0.1 seconds), or `during` with an
+  ID to fill a range. `everyS` repeats hits within that range. Override `durationS` and `gain` per cue.
+- Optional `ducking.under` lists voice stems aligned to time zero, including leading silence.
+  Bare names resolve under `public/audio/`; a trailing `*` matches a filename prefix.
+  Music dips by `amountDb` (default −6) while voice exceeds `thresholdDb` (default −40 dBFS).
+  `lowpassHz` optionally softens music under speech. The mix **includes** these voices.
+- Outputs are 48 kHz, 24-bit WAVs in `public/audio/`: `score_bed.wav` (ducked stereo music),
+  `sfx_stem.wav` (mono effects), `mix.wav` (stereo sum). Only the mix gets optional `master`
+  loudness and peak processing. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`
+  or use the separate stems with your existing dialogue, never both. Use `remux-audio` with
+  `--loudnorm` to verify the final AAC export; encoding can change peaks.
+- `--json` reports `files`, `sampleRate`, `samples`, `sections` with absolute sample bounds,
+  optional `ducking` (active seconds and voice-to-music dB), optional `measured` and `warnings`.
+- The builder hashes the source, bed and mix in `.bayaan/audio-licenses.json` and regenerates
+  `.bayaan/CREDITS.md`. Missing license metadata produces a warning, not permission. `bayaan audit`
+  warns on recognizable static imports with `reference-audio`, `audio-license-missing` or
+  `audio-license-stale`. Dynamic paths may not be detected. Verify rights before publishing.
+
+## `bayaan music search`
+
+```bash
+bayaan music search "cinematic piano" --limit 5 --json
+```
+
+Explicit online lookup only: sends the query to Openverse, without uploading media or downloading tracks.
+`--limit` is 1–20 (default 10). `results` includes CC0 or CC BY metadata, attribution and source links.
+Verify the original license, obtain the file separately and record the required credit. No API key is needed.
+
+See [music licensing](licensing.md#music-licensing) for how to retain evidence and credit other tracks.
+
 ## `bayaan remux-audio`
 
 Replace a rendered video's audio track losslessly using a Remotion WAV render (or `--audio <file>`).
@@ -358,8 +449,13 @@ bayaan remux-audio --video <file> --out <file> [--audio <file>] [--project <dir>
 ```
 
 - Uses `-c:v copy` and verifies output `frameCount` matches input.
-- With `--loudnorm`, applies `loudnorm` followed by `alimiter=...:level=disabled` so auto-makeup gain never clips true peaks.
-- `--json`: `{ ok, video, out, audioSource, duration, frameCount, inputFrameCount, frameCountMatch, loudnorm, truePeakDbfs, elapsedMs, warnings }`.
+- With `--loudnorm` (−70 to −5 LUFS), applies `loudnorm` followed by `alimiter=...:level=disabled`.
+  The mastered track is padded or trimmed to the video length. Bayaan measures the encoded export
+  with `ebur128` and retries from the original up to five passes. It refuses to replace the output
+  if the true peak cannot be verified below the ceiling (−9 to 0 dBTP, default −1), including
+  silent input. A loudness miss over 0.5 LU is a warning; peak safety takes priority.
+- `--json`: `{ ok, video, out, audioSource, duration, frameCount, inputFrameCount, frameCountMatch, loudnorm, truePeakDbfs, measured?, elapsedMs, warnings }`.
+  `measured` contains `integratedLufs`, `truePeakDbfs` and `passes` when mastering is enabled.
 
 ## `bayaan patch`
 

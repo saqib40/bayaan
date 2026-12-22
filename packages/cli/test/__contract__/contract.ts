@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { createProgram } from '../../src/cli.js';
 import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
+import { audioBuildSchema } from '../../src/commands/audio-build.js';
+import { audioProfileSchema } from '../../src/audio/profile.js';
+import { musicSearchSchema } from '../../src/audio/search.js';
 import { auditResultSchema } from '../../src/commands/audit.js';
 import { compareResultSchema } from '../../src/commands/compare.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
@@ -25,6 +28,9 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   init: initResultSchema,
   zoom: zoomResultSchema,
   analyze: analyzeResultSchema,
+  'audio profile': audioProfileSchema,
+  'audio build': audioBuildSchema,
+  'music search': musicSearchSchema,
   compare: compareResultSchema,
   inspect: inspectResultSchema,
   new: newResultSchema,
@@ -128,11 +134,13 @@ export function jsonSchemaOf(schema: z.ZodType): Json {
 /** Builds the public CLI contract: commands, arguments, options, exit codes and `--json` result schemas. */
 export function buildContract(): CliContract {
   const program = createProgram();
-  const commands = program.commands.map((command): CommandContract => {
-    const schema = JSON_RESULT_SCHEMAS[command.name()];
-    if (!schema) throw new Error(`No --json result schema registered for command "${command.name()}" in test/__contract__/contract.ts.`);
+  const leaves = program.commands.flatMap(command => command.commands.length ? command.commands : [command]);
+  const commands = leaves.map((command): CommandContract => {
+    const name = command.parent === program ? command.name() : `${command.parent!.name()} ${command.name()}`;
+    const schema = JSON_RESULT_SCHEMAS[name];
+    if (!schema) throw new Error(`No --json result schema registered for command "${name}" in test/__contract__/contract.ts.`);
     return {
-      name: command.name(),
+      name,
       description: command.description(),
       arguments: command.registeredArguments.map(argumentContract),
       options: command.options.map(optionContract),

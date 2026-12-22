@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { auditAudioLicenses } from '../audio/licenses.js';
 import { compareCaptionsToTranscript, loadProjectCaptionCues } from '../audit/caption-check.js';
 import { checkRemotionVersions, remotionVersionCheckSchema } from '../audit/remotion-versions.js';
 import { scanProjectMedia, type MediaUsage } from '../audit/tsx-scan.js';
@@ -18,6 +19,9 @@ export const auditFindingSchema = z.object({
     'asset-missing',
     'eof-overflow',
     'audio-truncated',
+    'reference-audio',
+    'audio-license-missing',
+    'audio-license-stale',
     'duplicate-clip',
     'audio-overlap',
     'remotion-version-mismatch',
@@ -81,6 +85,7 @@ async function probeDuration(ffprobe: string, exec: ExecFn, file: string): Promi
  * Runs pre-render checks on a Remotion project:
  * - Remotion `@remotion/*` dependency version alignment
  * - Missing `staticFile(...)` media assets
+ * - Imported reference audio and missing or stale music licenses
  * - Video/audio EOF overflow (`startFrom + duration * playbackRate > mediaDuration`) and VO truncation
  * - Duplicate video clip reuse across distinct `<Sequence>` blocks
  * - Overlapping unmuted source-audio windows across nearby/simultaneous sequences
@@ -103,7 +108,8 @@ export async function auditProject(
     });
   }
 
-  const { fps, usages } = scanProjectMedia(projectDir);
+  const { fps, usages, audioImports } = scanProjectMedia(projectDir);
+  findings.push(...await auditAudioLicenses(projectDir, audioImports));
   const durationCache = new Map<string, number | null>();
   let ffprobePath: string | null = null;
   if (usages.length > 0) {

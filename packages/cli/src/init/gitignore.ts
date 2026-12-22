@@ -21,6 +21,10 @@ export const GITIGNORE_ENTRIES: readonly string[] = [
   '.bayaan/transcripts/',
   '.bayaan/sync/',
   'public/audio/reference.*',
+  'public/audio/score_bed.wav',
+  'public/audio/sfx_stem.wav',
+  'public/audio/mix.wav',
+  'public/audio/.bayaan-build-*/',
 ];
 
 export const GITIGNORE_MEDIA_NOTE = '# Reference videos are third-party media: add their paths here to keep them out of git.';

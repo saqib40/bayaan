@@ -38,6 +38,61 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  evaluation:
+    name: Editing evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Build candidate and test independent grading controls
+        working-directory: candidate
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run eval:test
+      - name: Build PR base from its lockfile
+        if: github.event_name == 'pull_request'
+        working-directory: base
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Replay both builds with identical fixtures
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            args+=(--base base)
+          fi
+          node candidate/packages/cli/evals/run.mjs --candidate candidate "${args[@]}" --out reports/current
+      # Keep previous requirements in force when a PR changes the grader itself.
+      # The first PR introducing the suite has no base runner.
+      - name: Verify candidate against prior grading rules
+        if: github.event_name == 'pull_request'
+        run: |
+          if [[ -f base/packages/cli/evals/run.mjs ]] && ! diff -qr base/packages/cli/evals candidate/packages/cli/evals; then
+            node base/packages/cli/evals/run.mjs --candidate candidate --out reports/prior
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editing-evaluation
+          path: reports/*/report.json
+          if-no-files-found: warn
+          retention-days: 30
+
   # Remotion-backed integration tests (BAYAAN_SLOW_TESTS): scaffold tsc + `remotion compositions`, real
   # `render-range`, and `bayaan init` from the packed tarball. They npm-install Remotion and download Chrome
   # Headless Shell into each throwaway project, so they run once per OS rather than per Node version.

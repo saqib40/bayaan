@@ -1,10 +1,65 @@
-# Performance & Evaluation Plan
+# Performance and evaluation
 
 Evaluating whether Bayaan is "actually good" requires testing three distinct layers:
 
 1. **Signal & Calibration Accuracy** — Do `analyze`, `check`, and `diff` reliably separate real timing/motion bugs from intentional brand and content changes?
 2. **Runtime & Resource Performance** — Is the iterative CLI loop (`analyze` → `check` → `zoom` → `diff`) fast and lightweight enough for repeated agent and developer use?
-3. **End-to-End Agent Workflow Efficacy** — Does Bayaan + its skills produce better Remotion videos faster (and with fewer wasted cycles) than an agent working without Bayaan?
+3. **End-to-End Agent Workflow Efficacy** — Does an agent using Bayaan and its skills complete more acceptable edits within budget?
+
+## What runs on a PR
+
+The [Editing evaluation job](../.github/workflows/ci.yml) builds the PR's actual base SHA
+and prospective merge commit from separate lockfiles on Linux/Node 22. One copy of the
+[replay suite](../packages/cli/evals/replay.mjs) generates the inputs once and exercises
+both CLIs with the same bundled media tools and separate output directories. Changes to the
+suite also run the previous suite against the candidate, if available. No editable score
+snapshot, model, private footage, write token or browser is needed. Main and manual CI runs
+without a PR are candidate-only, not comparisons.
+
+- **Required:** detect the two known cut frames and scaffold the correct length; rank the
+  shifted interval first; accept new copy; identify motion in the delayed wipe; patch the
+  correct region and verify all 300 decoded frames; avoid a false alarm after repair; keep the
+  video payload intact and produce full-length, measurable audio after remux. Meet −14 ± 1.5
+  LUFS and a −1 dBTP ceiling on the transient-heavy AAC export from the
+  [issue #25](https://github.com/saqib40/bayaan/issues/25) regression.
+- **Observe:** diagnose the exact 12-frame cut delay. Promote a case to required
+  after a fix is repeatable and paired with a clean control. Do not lower a target to pass.
+- **Advisory:** elapsed CLI time and normalized JSON bytes. These are not agent token counts,
+  editing time or evidence of a better video.
+
+Read the Actions job summary and download `editing-evaluation` for per-case evidence,
+revisions and call timings. Reports survive failed replay checks; setup failures may only have
+logs. A candidate miss on a required case fails CI even if the base also misses. A fix means a
+specific miss became a pass under the same rules. Unchanged passes mean no detected regression,
+not improvement. A crashed CLI, incompatible suite or inconsistent repeat is inconclusive and
+fails the job. Make `Editing evaluation` a required check in repository rules to enforce merging.
+
+## Local comparison and release evidence
+
+Run `npm run eval:test` to check the grader against positive and negative controls. Run
+`npm run eval` to build and exercise the current checkout. For paired results, use a clean,
+separately built base checkout. For example, from the repository root with a current `origin/main`:
+
+```bash
+git worktree add --detach .worktrees/eval-base origin/main
+npm --prefix .worktrees/eval-base ci --ignore-scripts
+npm --prefix .worktrees/eval-base run build
+npm run eval -- --base .worktrees/eval-base --repeat 3
+git worktree remove .worktrees/eval-base
+```
+
+The default output is `.test-tmp/evaluation/report.json`. Use `--out <directory>` to retain
+multiple reports. `--repeat` takes 1–20; above one it warms up both arms, alternates execution
+order and reports medians and ranges. Run on an otherwise idle machine. Revisions refer to
+Git HEADs, not uncommitted changes; use clean builds for published comparisons.
+
+For a release, repeat with the last compatible release tag in place of `origin/main`. Archive
+the JSON with the release review, note which scenarios changed, and list observations still
+missing. Preserve the protocol version and compare like for like. If the earlier CLI lacks a
+command, test the common workflow separately; record new capabilities as new coverage, not as
+a measured improvement over an execution failure. Keep real-media calibration local.
+
+The matrices below are broader research targets, not claims of current CI coverage.
 
 ---
 
@@ -50,7 +105,7 @@ Benchmark across:
 1. **`bayaan analyze` stage breakdown**: `probeMedia`, `extractFrames`, `detectScenes`, `detectBeats`, `sampleFrames`, and `buildContactSheet` currently run sequentially across separate ffmpeg invocations.
 2. **`bayaan check` / `bayaan diff` (`--render`)**: Single-pass `extractSignals` (`ffmpeg`) vs Node-side `buildSeries` (`Float32Array` allocations + `dominantColors` per sample bucket) and `scoreWindow`.
 3. **Remotion `clipFromProject` overhead**: Chrome Headless Shell startup + `remotion render --sequence` + JPG staging copy + `mpeg4` re-encode + signal re-decode.
-4. **`.bayaan/` disk footprint & Node RSS**: Peak resident set size and cumulative artifacts written across multi-iteration repair loops.
+4. **`.bayaan/` disk footprint & Node RSS**: `bench` samples Node RSS after operations. Its maximum sample is not continuous peak memory and excludes child processes.
 
 ### Target Budgets (1080p Baseline)
 
@@ -66,28 +121,10 @@ Benchmark across:
 
 ## Pillar 3: End-to-End Agent Workflow Evaluation
 
-### A. Repair-Loop Convergence Benchmark
-
-Start from broken Remotion checkpoints (such as the initial ports documented in [`examples/nayaab-brand-launch`](../examples/nayaab-brand-launch/README.md) and [`examples/cafe-photo-montage`](../examples/cafe-photo-montage/README.md), plus 3–5 seeded timing/easing/cut defects). Run an agent using the `bayaan-repair-loop` skill and measure:
-
-- **Pass rate**: % of runs reaching `bayaan check` exit `0` (or all cuts `≤ 0.04s` for footage-heavy references).
-- **Efficiency**: repair iterations, tool calls, tokens, and wall-clock minutes to converge.
-- **Regression rate**: how often fixing one range introduces drift in later ranges.
-
-### B. Head-to-Head A/B Bake-Off (Bayaan vs Baseline)
-
-Run the same coding agent on 3 reference types (motion graphics, kinetic typography, photo montage) with identical briefs:
-- **Control**: Agent + `remotion-best-practices` + raw `ffmpeg` (no Bayaan CLI or skills)
-- **Treatment**: Agent + Bayaan CLI + Bayaan skills (`bayaan-workflow`, `bayaan-analyze`, `bayaan-repair-loop`, `bayaan-brand-remap`)
-
-Compare using:
-1. **Objective timing fidelity**: post-hoc `bayaan check` score, matched cut %, max cut offset on both Control and Treatment renders.
-2. **Blind human rubric (1–5 per dimension)**:
-   - Pacing & beat alignment
-   - Motion & easing fidelity
-   - Visual polish & brand cohesion
-   - Copyright hygiene (zero leaked reference copy, assets, or audio)
-3. **Cost**: total tokens, wall-clock time, and failed ffmpeg/render retries.
+Follow the [manual experiment protocol](agent-experiments.md) for the three frozen briefs,
+independent grader, blind rubric, plain/base/candidate arms and per-attempt records.
+Never use `check` alone as a completion gate: the [cafe example](../examples/cafe-photo-montage/README.md)
+passed with a short render and later improved a cut while worsening its aggregate score.
 
 ---
 
@@ -102,8 +139,8 @@ npm test
 # Runtime & scaling benchmark suite (builds CLI first, prints Markdown table)
 npm run bench
 
-# Machine-readable JSON benchmark output + custom durations/sizes
-npm run bench -- --json
+# Machine-readable JSON benchmark output
+npm run bench --workspace bayaan -- --json
 ```
 
 Phase 2 evaluates real reference/render pairs from a local corpus directory (defaulting to `../nayaab-ads`, keeping all reference media outside this repository):
@@ -113,5 +150,5 @@ Phase 2 evaluates real reference/render pairs from a local corpus directory (def
 npm run bench:corpus
 
 # Quick clean-pairs pass only, or custom corpus path
-npm run bench:corpus -- --quick --corpus /path/to/nayaab-ads
+npm run bench:corpus --workspace bayaan -- --quick --corpus /path/to/nayaab-ads
 ```

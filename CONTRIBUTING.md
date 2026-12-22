@@ -34,6 +34,8 @@ Run from the repository root:
 | `npm run typecheck` | `tsc --noEmit` for the workspaces |
 | `npm run build` | Compiles `packages/cli` to `dist/` |
 | `npm test` | Builds, then runs the vitest suite |
+| `npm run eval:test` | Tests the independent grader and comparison policy |
+| `npm run eval` | Builds the CLI and replays synthetic editing workflows |
 | `npm run contract:update` | Regenerates the CLI contract snapshot |
 | `npm run changeset` | Adds a changeset for your change |
 
@@ -42,7 +44,7 @@ CI runs lint, typecheck, build and test on pull requests, type-checks each examp
 
 ## Tests
 
-All tests live in `packages/cli/test/`.
+CLI tests live in `packages/cli/test/`. The separate editing evaluation lives in `packages/cli/evals/`.
 
 | Tier | Files | Runs |
 |---|---|---|
@@ -66,6 +68,25 @@ Two drift checks guard the docs:
 - `test/contract.test.ts` compares the CLI surface (commands, options, defaults, help, exit codes, `--json`
   schemas) with `test/__contract__/cli-contract.json`.
 
+## Showing what improved
+
+State the expected outcome **before** changing the tool. In your PR, link the relevant
+test or scenario and explain the base-to-candidate result. See the
+[local comparison and CI guide](docs/performance-testing.md).
+
+- **Bug or detector:** add a reproducible failing case plus an accepted clean edit. Verify
+  the specific error disappears without introducing false alarms. Keep both cases.
+- **New operation:** check the resulting media independently and preserve unrelated content.
+  Add a replay when both builds support the workflow. Never count missing support as a win.
+- **Performance:** compare repeated runs on one machine. Report variability and trade-offs.
+- **Skill or prompt:** the scripted CLI suite cannot prove an agent used a tool successfully.
+  Attach [paired trial evidence](docs/agent-experiments.md) if available, otherwise state
+  that agent effectiveness was not evaluated. No model credentials are needed to contribute.
+- **Docs or maintenance:** identify what should stay unchanged. No improvement claim is needed.
+
+Keep generated media and reports out of Git. Explain grader and policy changes explicitly;
+do not rebaseline a failing case in the same change to make it pass.
+
 ## Changing the CLI surface
 
 1. Make the change, update [docs/cli-reference.md](docs/cli-reference.md) and any affected skill or doc.
@@ -83,7 +104,8 @@ source-preview updates do not themselves authorize an npm release.
 ## Conventions
 
 - TypeScript, ESM, Node 20+. Run ffmpeg and Remotion with argument arrays, never through a shell.
-- No network calls at runtime and no telemetry.
+- Keep local workflows offline. Network access must be explicit (e.g. `music search` sends the query to
+  Openverse); never send media for music discovery. No telemetry.
 - Never commit reference media, renders or large binaries. Example projects carry only their small JSON.
 - Docs are US English, concise and factual.
 

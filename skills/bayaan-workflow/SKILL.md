@@ -43,6 +43,30 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 - **Multi-ref benchmarking:** `bayaan compare` summarizes cuts, avg shot length, BPM, silences, and palette across analyzed references; `bayaan new <dir> --blank` skips copying reference media for original edits.
 - **Pre-render gate & fast polish:** run `bayaan audit` before full renders to catch missing assets, EOF overflows, duplicate clips, overlapping unmuted audio, and Remotion version drift. Use `bayaan remux-audio` for audio-only tweaks and `bayaan patch` for single frame-range edits.
 
+### Score an edit without hard-coded timestamps
+
+1. Start with approved local music. Only if asked to search online, use `bayaan music search "piano" --json`
+   (Openverse metadata only). Verify rights at the source. Never invent credits or reuse reference audio.
+2. Run `bayaan audio profile work/music/theme.wav --window 5 --json`. Use `curve` and `sections` to
+   choose source offsets, then listen around cuts. Save `.bayaan/audio.json`, substituting real IDs:
+
+```json
+{
+  "music": {"src": "work/music/theme.wav", "sections": [{"act": "scene01", "fadeOut": 0.1}]},
+  "sfx": [{"type": "sub_hit", "at": "scene01.start", "gain": 0.4}],
+  "master": {"targetLufs": -14, "truePeakDb": -1.2}
+}
+```
+
+3. Add `music.license` with verified `title`, `artist`, `sourceUrl`, `license` and `creditLine`.
+   Map other scenes by ID; gaps are silent. For voice stems aligned to frame zero under `public/audio/`,
+   add `"ducking": {"under": ["vo_*"], "amountDb": -6}`. This includes the voices in the mix.
+4. Run `bayaan audio build --json` after each timeline edit. Check `warnings`, `measured` and
+   `.bayaan/CREDITS.md`. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`;
+   remove duplicate voices and stems. Run `bayaan audit --json` and resolve license warnings.
+5. If only audio changed, use `bayaan remux-audio --video out/video.mp4 --audio public/audio/mix.wav --out out/final.mp4 --loudnorm -14 --true-peak -1 --json`.
+   This replaces **all** audio. Check the encoded measurements and listen for masking.
+
 ### Choosing analyze fps
 
 - `--fps 4` (default): overview for most ads; enough to read layout, type and scene content.
