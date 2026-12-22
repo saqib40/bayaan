@@ -117,6 +117,10 @@ describe('bayaan compare and new --blank / --no-ref-audio (#18)', () => {
     expect(existsSync(path.join(target, '.bayaan', 'reference'))).toBe(false);
     expect(existsSync(path.join(target, 'public', 'audio'))).toBe(false);
     expect(readFileSync(path.join(target, 'src', 'timeline.ts'), 'utf8')).toContain('DURATION_IN_FRAMES = 600');
+    const readme = readFileSync(path.join(target, 'README.md'), 'utf8');
+    expect(readme).toContain('1920 × 1080 at 60 fps (600 frames)');
+    expect(readme).not.toContain('recreation of the `blank-app` reference');
+    expect(readme).toContain('bayaan inspect out/blank-app.mp4 --json');
 
     await expect(scaffoldProject(path.join(workDir, 'bad1'), {}, { cwd: workDir })).rejects.toThrow(/--from-ref|--blank/);
     await expect(scaffoldProject(path.join(workDir, 'bad2'), { blank: true, fromRef: 'x' }, { cwd: workDir })).rejects.toThrow(/not both/);

@@ -26,10 +26,10 @@ bayaan --version
 bayaan doctor
 ```
 
-**Check your version.** Both quickstarts work with npm `0.4.0`.
-Timeline editing, `audio profile`, `audio build` and `music search` require `0.5.0` or a
-[build from source](docs/installation.md#install-from-source). If `npm view bayaan@latest version`
-still reports `0.4.x`, use the source build for those features.
+**Check your version.** Both quickstarts work with `bayaan@0.4.0`. Timeline editing,
+`audio profile`, `audio build` and `music search` require `0.5.0` or later.
+If `npm view bayaan@latest version` still reports `0.4.x`, [build from source](docs/installation.md#install-from-source)
+and check `bayaan timeline --help` for the new commands.
 
 To try it without a global install, run `npx bayaan doctor`. [Installation and troubleshooting](docs/installation.md)
 covers bundled FFmpeg, platform support and source builds.

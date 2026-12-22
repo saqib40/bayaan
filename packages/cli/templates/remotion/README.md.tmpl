@@ -1,17 +1,17 @@
 # __PACKAGE_NAME__
 
-Remotion recreation of the `__REFERENCE_NAME__` reference, scaffolded by [bayaan](https://github.com/saqib40/bayaan).
+Remotion project scaffolded by [bayaan](https://github.com/saqib40/bayaan).
+Initial composition: __WIDTH__ × __HEIGHT__ at __FPS__ fps (__DURATION_IN_FRAMES__ frames).
 
-- `src/timeline.ts` is the single source of timing truth: one entry per detected scene, with its
-  reference range (`refRange`, seconds) for 1:1 diffing, plus the reference beats in frames.
-- To move one shared cut without shifting later cuts, preview `bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`.
+- `src/timeline.ts` holds scene starts, durations and beats in frames. Build the scenes in
+  `src/scenes/` and set colors, fonts and easing in `src/theme.ts`.
+- For a reference-based project, find the analysis in `.bayaan/reference/__REFERENCE_NAME__/`.
+  Preserve `refRange` (seconds) for comparisons. Blank projects start with one scene and no reference.
+- With two adjacent scenes, preview moving one shared cut using `bayaan timeline roll --from-frame 102 --to-frame 90 --dry-run --json`.
   Replace the example frames with the current and desired start of the incoming scene.
 - To shift later scenes too, preview `bayaan timeline retime --scene scene01 --frames 105 --dry-run --json`.
   Use the actual scene ID and new scene length. For either edit, review the preview, then omit `--dry-run`
   to apply the change and rebuild linked audio.
-- `src/theme.ts` holds the reference palette and placeholder fonts/easing.
-- `src/scenes/SceneNN.tsx` are stubs; each names the reference range and frames to study.
-- `.bayaan/reference/__REFERENCE_NAME__/` is the analysis workspace (frames, scenes, beats, palette).
 
 ```bash
 npm install
