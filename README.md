@@ -4,32 +4,17 @@
 [![npm](https://img.shields.io/npm/v/bayaan.svg)](https://www.npmjs.com/package/bayaan)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Turn a reference video into your own Remotion video: analyze it, recreate it 1:1 with your coding agent, measure
-the drift, repair it, then improvise.
+**Video editing tools for coding agents.**
 
-## What it does
+Ask your agent to match the pacing of a reference, cut a product demo to music, or fix a late
+transition without moving the rest of the video. Bayaan gives it a CLI and project skills to
+measure footage, preview edits and check the result.
 
-Bayaan is a deterministic CLI (no LLM inside) plus a set of agent skills. The CLI does the measuring; your coding
-agent (Claude Code, GitHub Copilot, Cursor or OpenCode) does the creative work by following the skills.
+Your agent writes the scenes and makes creative decisions. Remotion renders the video.
+Bayaan uses FFmpeg to analyze and process the media, and returns structured JSON your agent can act on.
+There's no built-in coding agent or required model API key.
 
-- `bayaan start` runs `analyze`, `new` and `init` in one step (add `--install` to run `npm install` too).
-- `bayaan analyze` breaks a reference into timestamped frames, cuts, beats, a palette and a contact sheet.
-- `bayaan new` scaffolds a Remotion project with the reference's size, fps, duration, cuts, palette and audio
-  already wired into `src/timeline.ts` and one scene stub per cut.
-- `bayaan check` ranks the time windows where your render drifts from the reference; `bayaan zoom` re-extracts one
-  range at high fps so the agent can see the motion; `bayaan diff` verifies a fix on that range.
-- `bayaan init` installs the skills that teach your agent this loop.
-
-```text
-Check 0.00–60.07s (60 windows of 2s @ 4 fps): DRIFT — 2 window(s) above 0.35
-  1. 23.00–25.00s  score 0.605 ⚠  (cuts)  Reference cut at 23.20s has no matching cut in the render — add the cut or check the scene durations before it.
-  2. 40.00–42.00s  score 0.428 ⚠  (motion)  Render has much less motion 41.00s–41.75s (reference energy 4.10 vs render 0.12) — check easing/duration, a frozen element or an animation that ends too early.
-  report:  .bayaan/diffs/check/report.md
-  next:    bayaan diff --from 22.80 --to 25.20 --fps 10
-```
-
-The reference is inspiration for pacing, cuts and motion. The final video uses your own brand, copy, assets and
-music.
+[Quickstart](#quickstart) · [Editing tasks](#what-to-ask-your-agent) · [Examples](examples/) · [CLI reference](docs/cli-reference.md)
 
 ## Install
 
@@ -41,45 +26,79 @@ bayaan --version
 bayaan doctor
 ```
 
-**Check your version.** This README follows `main`. The quickstart works with npm `0.4.0`.
+**Check your version.** Both quickstarts work with npm `0.4.0`.
 Timeline editing, `audio profile`, `audio build` and `music search` require `0.5.0` or a
 [build from source](docs/installation.md#install-from-source). If `npm view bayaan@latest version`
 still reports `0.4.x`, use the source build for those features.
 
-Or run without a global install via `npx bayaan doctor`. The package includes all four skills and the bundled
-ffmpeg/ffprobe dependencies. See [installation and troubleshooting](docs/installation.md) for source builds,
-permissions, PATH and platform notes.
+To try it without a global install, run `npx bayaan doctor`. [Installation and troubleshooting](docs/installation.md)
+covers bundled FFmpeg, platform support and source builds.
 
 ## Quickstart
 
-In a folder where you want to create your video project, point `bayaan start` at a local reference video you have
-permission to use:
+Choose one path. Both create a `video/` folder with a Remotion project and agent skills.
+Open that folder in your coding agent to build the scenes.
+
+### Match a reference
+
+Replace the path with a local video you have permission to use. `start` analyzes it as `ref`,
+creates a timeline from its cuts and beats, and installs the project dependencies.
 
 ```bash
 bayaan start /absolute/path/to/reference.mp4 video --name ref --install --yes
 cd video
-npx skills add remotion-dev/skills
 ```
 
-Or run each step individually (`bayaan doctor`, `bayaan analyze`, `bayaan new`, `npm install`, `bayaan init`).
-Replace the video path with your own (on Windows, for example, `"C:\Videos\reference.mp4"`). Reference videos must
-be local files. `--name ref` fixes the reference name used below. `--yes` skips prompts, installing skills
-for detected agents or the default targets if none are detected. Use `--agents` to choose a target.
-`npx skills add remotion-dev/skills`
-adds the official `remotion-best-practices` skill that Bayaan defers to for Remotion code.
+Use the prompt printed by `start`, or try:
 
-Open `video/` in your coding agent and give it this prompt:
+> Follow the bayaan-workflow skill. Study the pacing and motion of "ref". Ask for my brand,
+> copy and assets, then build the scenes with those materials. Keep the reference local.
+> Run check, zoom and diff to repair timing. Show me the result before making creative changes.
 
-> Follow the bayaan-workflow skill. The reference is already analyzed as "ref" and this Remotion project is
-> scaffolded. Study the reference, ask me for my brand, copy and assets, write the style spec and brief, then
-> build the scenes. Use check, zoom and diff to repair timing and motion. Stop for review before committing
-> the 1:1 checkpoint or improvising. Keep all reference media local.
+### Start from a blank project
 
-Run `npm run dev` in `video/` to preview. Replace or remove the reference audio timing guide in
-`src/Main.tsx` before exporting with `npm run render`. The scaffold contains
-placeholders, not a finished recreation. Once the agent has built the scenes, run `bayaan check`; use the report's
-suggested `zoom` and `diff` commands to repair the worst range. A drift result exits with code 3; that is feedback,
-not an installation failure. Full walkthrough: [docs/workflow.md](docs/workflow.md).
+```bash
+bayaan new video --blank --width 1080 --height 1920 --fps 30 --duration 15
+cd video
+npm install
+bayaan init --yes
+```
+
+> Build a 15-second vertical product demo. Ask me for the screen recording and logo.
+> Open with the result, show two steps, and hold the call to action for the final two seconds.
+> Preview the last cut and check the export for frozen frames and clipping.
+
+### Preview and export
+
+In `video/`, run `npx skills add remotion-dev/skills` for the official Remotion coding guidance.
+Use `npm run dev` to preview in Remotion Studio. Before exporting, replace or remove any reference
+audio in `src/Main.tsx` — it's a timing guide, not a soundtrack for publication.
+
+```bash
+npm run typecheck
+bayaan audit --json
+npm run render
+bayaan inspect out/video.mp4 --json
+```
+
+Resolve audit errors before rendering. Read the inspection warnings and watch the MP4.
+`inspect` works without a reference; `check` and `diff` need one. [Full workflow](docs/workflow.md)
+
+## What to ask your agent
+
+- **Find the hook.** “Compare the first 15 seconds of these clips. Show me the cuts, pauses
+  and strongest opening.” Use `analyze`, `compare` and optional [transcription](docs/cli-reference.md#bayaan-transcribe).
+- **Sync multiple cameras.** “Identify duplicate audio tracks and align both angles to the
+  interview mic.” `tracks` profiles the streams and [sync](docs/cli-reference.md#bayaan-sync) writes offsets.
+- **Adjust the timing.** “Move just this cut” calls for a roll. “Give the title another half
+  second and shift everything after it” calls for a ripple. Both support a preview (0.5.0+).
+- **Mix the soundtrack.** “Duck the music under dialogue and land a sound effect on the reveal.”
+  Link music and effects to scene IDs in an [audio recipe](docs/cli-reference.md#bayaan-audio-build) (0.5.0+).
+- **Repair an export.** “Fix the last 30 frames but keep the audio.” Use [patch](docs/cli-reference.md#bayaan-patch)
+  with `--keep-audio` for a frame range or [remux-audio](docs/cli-reference.md#bayaan-remux-audio) to replace only the sound.
+- **Review before delivery.** “Flag missing assets, caption mismatches and audio peaks.”
+  Run `audit` on the project, `inspect` on the render and `audit --check-captions` with a configured
+  speech provider when the project has caption cues.
 
 ## In motion
 
@@ -104,8 +123,9 @@ unchanged. Some full videos contain fast cuts or flashing imagery. Browse the
 
 ## Supported agents
 
-`bayaan init` detects the agents in use from project markers (or prompts, or takes `--agents`) and copies the same
-skills to each agent's project skills folder.
+`bayaan start` and `bayaan init` accept `--agents` to select a target, for example `--agents agents`
+for Codex. `--yes` skips the prompt: it uses detected agents, or all default targets if none are detected.
+Re-run `bayaan init` in an existing project to refresh the installed skills after upgrading.
 
 | Agent | `--agents` value | Skills folder | Detected by |
 |---|---|---|---|
@@ -175,7 +195,7 @@ up to 3 people, a company license otherwise (<https://remotion.dev/license>). Re
 media and your responsibility: keep them local and never publish them. Details: [docs/licensing.md](docs/licensing.md)
 and [THIRD_PARTY_NOTICES.md](packages/cli/THIRD_PARTY_NOTICES.md).
 
-## Status
+## Limits and privacy
 
 Breaking changes are possible before 1.0. `check` and `diff` compare a render and reference on a shared
 clock. Bayaan does not write the finished scenes for you. Installation and the first Remotion render
@@ -183,9 +203,4 @@ need network access for dependencies and a browser. Reference analysis runs loca
 [Transcription](docs/cli-reference.md#bayaan-transcribe) can send media to a configured cloud provider;
 use `--provider local` or import subtitles to keep transcription local.
 
-## Roadmap
-
-- **Phase 2:** `bayaan make`, a built-in agent for developers without a coding agent (bring your own API key).
-- **Phase 3:** a local web UI for non-technical creators.
-
-No hosted service, accounts or telemetry are planned.
+Bayaan has no telemetry. Your coding agent has its own data settings; check them before sharing media.
