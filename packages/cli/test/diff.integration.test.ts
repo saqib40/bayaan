@@ -94,9 +94,37 @@ describe('bayaan diff / check (built CLI, synthetic videos)', () => {
     expect(overlaps(first, 4, 4.5)).toBe(true);
     expect(overlaps(second, 6, 7)).toBe(true);
     expect(first.score).toBeGreaterThan(json.threshold);
+    expect(first.next).toHaveLength(2);
     expect(second.score).toBeGreaterThan(json.threshold);
     expect(third.score).toBeLessThan(json.threshold);
     expect(await readFile(path.join(workDir, '.bayaan', 'diffs', 'check', 'report.md'), 'utf8')).toMatch(/^# bayaan check 0\.00–8\.00s/);
+  });
+
+  it('suggests a dry run only for a real shared boundary, using project fps rather than check fps', async () => {
+    const project = 'roll preview';
+    const dir = path.join(workDir, project, 'src');
+    await mkdir(dir, { recursive: true });
+    const args = ['--json', 'check', '--ref', 'ref.mp4', '--render', 'render.mp4', '--project', project];
+    for (const frame of [108, 109]) {
+      const source = `export const FPS = 24;
+        export const DURATION_IN_FRAMES = 192;
+        export const scenes = [
+          {id:'a', from:0, durationInFrames:${frame}},
+          {id:'b', from:${frame}, durationInFrames:${144 - frame}},
+          {id:'c', from:144, durationInFrames:48}
+        ];`;
+      await writeFile(path.join(dir, 'timeline.ts'), source);
+      const result = await runCli(args);
+      expect(result.exitCode).toBe(3);
+      const next = JSON.parse(result.stdout).top[0].next;
+      if (frame === 108) {
+        expect(next[2], JSON.stringify(JSON.parse(result.stdout).cuts)).toBe(
+          "bayaan timeline roll --from-frame 108 --to-frame 96 --project 'roll preview' --dry-run --json");
+      } else {
+        expect(next).toHaveLength(2);
+      }
+      expect(await readFile(path.join(dir, 'timeline.ts'), 'utf8')).toBe(source);
+    }
   });
 
   it('scores identical videos ~0 and exits 0, resolving --ref by analyzed reference name', async () => {
