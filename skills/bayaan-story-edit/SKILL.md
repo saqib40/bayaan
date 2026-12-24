@@ -88,16 +88,22 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
 
 1. **Audit BEFORE rendering:** Run `bayaan audit --json` to catch missing assets, EOF overflows, overlapping
    unmuted clips, or missing music/SFX licenses before paying full render time.
-2. Render your edit (and remux/verify AAC loudness with `bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`
+2. **Hybrid compositing & NLE handoff (for 4K / footage-heavy edits):** Instead of pushing heavy raw 4K
+   camera footage through Chromium, render only your transparent HUD / captions with
+   `bayaan render-overlay --out out/hud.mov --codec prores --json`, author `.bayaan/edit.json` referencing
+   your `src/timeline.ts` scene IDs, and composite natively via `bayaan composite --out out/video.mp4 --json`
+   (or `--engine melt` when MLT is installed). Hand off to DaVinci Resolve or Kdenlive anytime with
+   `bayaan export otio --out out/timeline.otio` or `bayaan export mlt --out out/project.kdenlive`.
+3. Render your edit (and remux/verify AAC loudness with `bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`
    when delivering final audio). If the render has burned-in captions, verify caption sync post-render with
    `bayaan audit --check-captions out/master.mp4 --json`.
-3. Apply a cohesive finish pass with `bayaan grade`:
+4. Apply a cohesive finish pass with `bayaan grade`:
    - **Pre-composite grading:** When you need raw camera clips graded *without* tinting crisp UI graphics or
-     subtitles, grade the source clips first before importing them into Remotion.
+     subtitles, grade the source clips first before importing them into Remotion or `.bayaan/edit.json`.
    - **Post-composite finish:** For a unified filmic look across the final cut, run
      `bayaan grade out/master.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --contrast 1.04` (or pass
      `--lut looks/film.cube --intensity 0.75` for a 3D `.cube` LUT).
-4. Run `bayaan inspect out/graded.mp4 --fps 1 --json` and inspect `editorial`, `audio.loudness`, and `warnings`:
+5. Run `bayaan inspect out/graded.mp4 --fps 1 --json` and inspect `editorial`, `audio.loudness`, and `warnings`:
    - Fix any **weak hook / leading silence** warning by trimming dead lead-in frames.
    - Fix any **trailing silent hold** or **frozen/static segment** warning by cutting cleanly on the last
      spoken beat or impact instead of lingering on an empty frame.

@@ -10,6 +10,8 @@ export interface ExecOptions {
   /** Invoked with the printable command line before execution (used for --verbose). */
   log?: (commandLine: string) => void;
   cwd?: string;
+  /** Additional or overridden environment variables passed to the spawned process. */
+  env?: Record<string, string | undefined>;
   /** Maximum runtime in milliseconds. Defaults to {@link DEFAULT_TIMEOUT_MS}. */
   timeout?: number;
   /** Maximum bytes of stdout/stderr kept in memory. Defaults to {@link DEFAULT_MAX_BUFFER_BYTES}. */
@@ -29,6 +31,7 @@ export interface SpawnOptions {
   windowsHide: true;
   stripFinalNewline: true;
   cwd?: string;
+  env?: Record<string, string | undefined>;
   timeout: number;
   maxBuffer: number;
   killSignal: NodeJS.Signals;
@@ -81,6 +84,7 @@ export function createExec(spawn: SpawnFn = defaultSpawn): ExecFn {
         maxBuffer,
         killSignal: 'SIGKILL',
         ...(options.cwd ? { cwd: options.cwd } : {}),
+        ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
       });
     } catch (error) {
       return { exitCode: -1, stdout: '', stderr: (error as Error).message };

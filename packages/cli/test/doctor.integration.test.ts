@@ -29,6 +29,9 @@ describe('bayaan doctor (built CLI)', () => {
     expect(report.ffprobe).toMatchObject({ ok: true, source: 'bundled' });
     expect(report.ffmpeg.version).toMatch(/\d/);
     expect(Object.values(report.filters.required).every(Boolean)).toBe(true);
+    expect(report.filters.optional).toHaveProperty('xfade');
+    expect(report.engines?.melt.found).toBe(false);
+    expect(report.engines?.kdenlive.found).toBe(false);
     expect(result.stderr).toContain('warning: using bundled ffmpeg');
   });
 
@@ -37,7 +40,10 @@ describe('bayaan doctor (built CLI)', () => {
 
     const filters = await listFilters(report.ffmpeg.path ?? '');
 
-    for (const name of ['showinfo', 'tblend', 'signalstats', 'astats', 'ametadata', 'palettegen', 'paletteuse', 'ssim']) {
+    for (const name of [
+      'showinfo', 'tblend', 'signalstats', 'astats', 'ametadata', 'palettegen', 'paletteuse', 'ssim',
+      'overlay', 'colorchannelmixer', 'concat', 'pad', 'acrossfade', 'anullsrc', 'apad', 'atrim', 'aformat', 'settb',
+    ]) {
       expect(filters.has(name), name).toBe(true);
     }
   });

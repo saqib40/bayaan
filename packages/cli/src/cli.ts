@@ -10,15 +10,18 @@ import { runAnalyze } from './commands/analyze.js';
 import { runAudit } from './commands/audit.js';
 import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
 import { runCompare } from './commands/compare.js';
+import { runComposite, type CompositeOptions } from './commands/composite.js';
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
+import { runExportMlt, runExportOtio, type ExportEditOptions } from './commands/export.js';
 import { runGrade, type GradeOptions } from './commands/grade.js';
 import { runInit, type InitOptions } from './commands/init.js';
 import { DEFAULT_INSPECT_COLUMNS, DEFAULT_INSPECT_TILES, runInspect, type InspectOptions } from './commands/inspect.js';
 import { runNew } from './commands/new.js';
 import { runPatch, type PatchOptions } from './commands/patch.js';
 import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
+import { runRenderOverlay, type RenderOverlayOptions } from './commands/render-overlay.js';
 import { runStart, type StartOptions } from './commands/start.js';
 import { runSync, type SyncOptions } from './commands/sync.js';
 import { retimeTimeline, rollTimeline, type RetimeOptions, type RollOptions } from './commands/timeline-retime.js';
@@ -65,7 +68,7 @@ export function createProgram(): Command {
 
   program
     .command('doctor')
-    .description('Check Node, ffmpeg/ffprobe and Remotion availability')
+    .description('Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability')
     .action(async (_options: unknown, command: Command) => {
       const output = outputFor(command);
       const exec = createExec();
@@ -336,6 +339,58 @@ export function createProgram(): Command {
     .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
     .action(async (input: string, options: GradeOptions, command: Command) => {
       process.exitCode = await runGrade(input, options, outputFor(command));
+    });
+
+  program
+    .command('render-overlay')
+    .description('Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)')
+    .requiredOption('--out <file>', 'output .mov (prores) or .webm (vp9) path inside the project')
+    .option('--codec <name>', 'overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)')
+    .option('--composition <id>', 'composition id when the project registers several')
+    .option('--from <seconds>', 'optional start time in seconds')
+    .option('--to <seconds>', 'optional end time in seconds')
+    .option('--entry <file>', 'Remotion entry point, relative to the project', 'src/index.ts')
+    .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .action(async (options: RenderOverlayOptions, command: Command) => {
+      process.exitCode = await runRenderOverlay(options, outputFor(command));
+    });
+
+  program
+    .command('composite')
+    .description('Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via FFmpeg or MLT (melt)')
+    .requiredOption('--out <file>', 'output MP4/MOV path inside the project')
+    .option('--edit <file>', 'path to edit graph JSON', '.bayaan/edit.json')
+    .option('--project <dir>', 'project directory (default: current directory)')
+    .option('--engine <name>', 'compositor backend: auto, ffmpeg, or melt', 'auto')
+    .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
+    .action(async (options: CompositeOptions, command: Command) => {
+      process.exitCode = await runComposite(options, outputFor(command));
+    });
+
+  const exportCmd = program
+    .command('export')
+    .description('Export .bayaan/edit.json to open NLE formats (OpenTimelineIO .otio, MLT/Kdenlive .mlt/.kdenlive)');
+
+  exportCmd
+    .command('otio')
+    .description('Export .bayaan/edit.json as an OpenTimelineIO (.otio) timeline for Resolve, Kdenlive, Premiere or FCP')
+    .requiredOption('--out <file>', 'output .otio file path inside the project')
+    .option('--edit <file>', 'path to edit graph JSON', '.bayaan/edit.json')
+    .option('--project <dir>', 'project directory (default: current directory)')
+    .option('--relative-paths', 'emit project-relative media paths instead of file:// absolute URIs')
+    .action(async (options: ExportEditOptions, command: Command) => {
+      process.exitCode = await runExportOtio(options, outputFor(command));
+    });
+
+  exportCmd
+    .command('mlt')
+    .description('Export .bayaan/edit.json as an MLT / Kdenlive XML file (.mlt or .kdenlive)')
+    .requiredOption('--out <file>', 'output .mlt or .kdenlive file path inside the project')
+    .option('--edit <file>', 'path to edit graph JSON', '.bayaan/edit.json')
+    .option('--project <dir>', 'project directory (default: current directory)')
+    .option('--relative-paths', 'emit project-relative media paths instead of absolute paths')
+    .action(async (options: ExportEditOptions, command: Command) => {
+      process.exitCode = await runExportMlt(options, outputFor(command));
     });
 
   program

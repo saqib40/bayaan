@@ -33,6 +33,7 @@ the Remotion project root that `bayaan new` created (it gets its own copy of the
 | `.bayaan/diffs/<from>-<to>@<fps>/` | `diff` |
 | `.bayaan/diffs/check/` | `check` |
 | `.bayaan/audio.json` | your audio recipe, read by `audio build` |
+| `.bayaan/edit.json` | your edit graph (clips, transitions, alpha overlays, audio), read by `composite`, `export otio`, and `export mlt` |
 | `.bayaan/audio-licenses.json`, `.bayaan/CREDITS.md` | `audio build` (license manifest and generated credits) |
 | `.bayaan/style-spec.md`, `.bayaan/brief.md` | your agent (skills), not the CLI |
 
@@ -54,6 +55,7 @@ its result. Without `--json`, errors go to stderr as `bayaan: <message>`.
 |---|---|
 | `BAYAAN_FFMPEG` | Path to the ffmpeg binary to use. Must exist and run, otherwise exit 2. |
 | `BAYAAN_FFPROBE` | Path to the ffprobe binary to use. Same rules. |
+| `BAYAAN_MELT` | Optional path to the Tier 1 MLT (`melt`) executable used by `bayaan composite --engine melt`. |
 
 Without them, Bayaan uses a system ffmpeg/ffprobe on `PATH` that has the required filters, then the bundled
 binaries.
@@ -70,12 +72,13 @@ bayaan doctor
 
 No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
 source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`,
-`drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`), and whether Remotion is installed in the current directory
-(only needed later, for `new` projects and `render-range`). Reports optional `drawtext` availability (when absent,
-`zoom` and `inspect` fall back to built-in bitmap timestamp badges) and grading filter availability for `bayaan grade`.
+`drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`, `xfade`), optional Tier 1 external engines (`melt`,
+`kdenlive`), and whether Remotion is installed in the current directory (only needed later, for `new` projects and
+`render-range`). Reports optional `drawtext` availability (when absent, `zoom` and `inspect` fall back to built-in
+bitmap timestamp badges), grading filters for `bayaan grade`, and `xfade` for smooth transitions in `bayaan composite`.
 
 - Writes: nothing.
-- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion }`.
+- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion, stt?, engines? }`.
 - Exit: `0` when Node, ffmpeg and ffprobe are usable; `2` otherwise (the message says how to fix it).
 
 ```bash
@@ -566,6 +569,127 @@ bayaan grade <input> --out <file> [--lut <file>] [--intensity <strength>] [--con
 ```bash
 bayaan grade out/video.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --contrast 1.04
 bayaan grade out/video.mp4 --out out/graded.mp4 --lut looks/film.cube --intensity 0.75 --json
+```
+
+## `bayaan render-overlay`
+
+Render a Remotion composition (or subrange) with a genuine alpha channel (`ProRes 4444` `.mov` or `VP9` `.webm`)
+so `bayaan composite` or an external NLE can layer motion graphics over native footage without re-encoding camera clips inside Chromium.
+
+```text
+bayaan render-overlay --out <file> [--codec <name>] [--composition <id>] [--from <seconds>] [--to <seconds>]
+                      [--entry <file>] [--project <dir>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--out <file>` | | Output `.mov` (`prores`) or `.webm` (`vp9`) file path inside the project |
+| `--codec <name>` | inferred from extension | `prores` (ProRes 4444 `yuva444p10le`) or `vp9` (`yuva420p`) |
+| `--composition <id>` | only composition | Composition ID when the project registers several |
+| `--from <seconds>` | `0` | Optional start time in seconds |
+| `--to <seconds>` | composition end | Optional end time in seconds |
+| `--entry <file>` | `src/index.ts` | Remotion entry point relative to `--project` |
+| `--project <dir>` | current directory | Remotion project directory |
+
+- Verifies the rendered pixel format via `ffprobe` (including `libvpx-vp9` / `alpha_mode=1` for VP9 WebM) and warns if no alpha channel is detected.
+- `--json`: `{ ok, project, composition, out, codec, pixelFormat, hasAlpha, width, height, fps, frames, warnings }`.
+- Exit: `0`; `1` for invalid options/paths or Remotion failure; `2` when `@remotion/cli` or `ffprobe` is missing.
+
+```bash
+bayaan render-overlay --out out/hud.mov --codec prores --json
+bayaan render-overlay --out out/captions.webm --codec vp9 --from 0 --to 12 --json
+```
+
+## `bayaan composite`
+
+Composite `.bayaan/edit.json` (trimmed base clips, transitions, transparent Remotion/image overlays, and mastered or clip audio) into a finished BT.709 MP4/MOV using Tier 0 FFmpeg (default) or Tier 1 MLT (`melt`).
+
+```text
+bayaan composite --out <file> [--edit <file>] [--project <dir>] [--engine <name>] [--crf <value>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--out <file>` | | Output `.mp4` or `.mov` path inside the project |
+| `--edit <file>` | `.bayaan/edit.json` | Edit graph JSON file inside the project |
+| `--project <dir>` | current directory | Project directory |
+| `--engine <name>` | `auto` | Backend: `auto` (FFmpeg), `ffmpeg`, or `melt` (Tier 1 MLT) |
+| `--crf <value>` | `18` | H.264 output CRF (`0..51`) |
+
+Example `.bayaan/edit.json`:
+
+```json
+{
+  "version": 1,
+  "name": "hook-cut",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "clips": [
+    { "id": "hook", "src": "media/cam_a.mp4", "inS": 1.2, "sceneId": "scene01", "fit": "cover" },
+    { "id": "broll", "src": "media/cam_b.mp4", "inS": 0, "durationS": 4.5, "transitionIn": { "type": "dissolve", "durationS": 0.4 } }
+  ],
+  "overlays": [
+    { "id": "hud", "src": "out/hud.mov", "kind": "video", "atS": 0, "durationS": 6.0, "opacity": 1 },
+    { "id": "badge", "src": "media/logo.png", "kind": "image", "atS": 1.0, "durationS": 3.0, "x": 40, "y": 40, "opacity": 0.9 }
+  ],
+  "audio": { "src": "public/audio/mix.wav", "inS": 0, "volume": 1 }
+}
+```
+
+- `clips[]`: project-relative `src`, `inS`, and one of `outS`, `durationS`, or `sceneId` (linked to `src/timeline.ts`). Optional `fit` (`cover` | `contain`), `volume` (`0..4`), `muted`, and `transitionIn` (`dissolve`, `fadeblack`, `wipeleft`, `wiperight`, `slideleft`, `slideright`).
+- `overlays[]`: transparent video (`kind: "video"`, ProRes 4444 `.mov` or VP9 `.webm` decoded with `libvpx-vp9`) or still PNG/WebP (`kind: "image"`), positioned via `atS` or `sceneId`, optional `durationS`, `x`, `y`, `width`, `height`, and `opacity` (`(0, 1]`).
+- Smooth `xfade` transitions automatically fall back to duration-matched hard cuts with a warning on FFmpeg builds lacking `xfade`.
+- `--json`: `{ ok, engine, edit, out, width, height, fps, duration, clips, overlays, hasAudio, warnings }`.
+- Exit: `0`; `1` for invalid edit graph/media or render failure; `2` when required engine (`ffmpeg`/`melt`) is missing.
+
+```bash
+bayaan composite --out out/final.mp4 --json
+bayaan composite --edit .bayaan/edit.json --out out/final.mp4 --engine melt --crf 16 --json
+```
+
+## `bayaan export otio`
+
+One-way export of `.bayaan/edit.json` to an OpenTimelineIO (`.otio`) JSON timeline for DaVinci Resolve (Free & Studio), Kdenlive, Premiere Pro, and Final Cut Pro.
+
+```text
+bayaan export otio --out <file> [--edit <file>] [--project <dir>] [--relative-paths]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--out <file>` | | Output `.otio` path inside the project |
+| `--edit <file>` | `.bayaan/edit.json` | Edit graph JSON file |
+| `--project <dir>` | current directory | Project directory |
+| `--relative-paths` | `false` | Emit project-relative media paths instead of `file://` absolute URIs |
+
+- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps }`.
+- Exit: `0`; `1` for invalid edit graph or output path.
+
+```bash
+bayaan export otio --out out/timeline.otio --json
+```
+
+## `bayaan export mlt`
+
+One-way export of `.bayaan/edit.json` to an MLT / Kdenlive XML project (`.mlt` or `.kdenlive`) renderable headless with `melt` or openable in Kdenlive.
+
+```text
+bayaan export mlt --out <file> [--edit <file>] [--project <dir>] [--relative-paths]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--out <file>` | | Output `.mlt` or `.kdenlive` path inside the project |
+| `--edit <file>` | `.bayaan/edit.json` | Edit graph JSON file |
+| `--project <dir>` | current directory | Project directory |
+| `--relative-paths` | `false` | Emit project-relative media paths instead of absolute paths |
+
+- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps }`.
+- Exit: `0`; `1` for invalid edit graph or output path.
+
+```bash
+bayaan export mlt --out out/project.kdenlive --json
 ```
 
 ## `bayaan remux-audio`

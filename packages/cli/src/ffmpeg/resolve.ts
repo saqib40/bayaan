@@ -8,7 +8,7 @@ import { exec as defaultExec, type ExecFn } from './run.js';
 /** ffmpeg filters every Bayaan command relies on. A system ffmpeg lacking any of them is skipped. */
 export const REQUIRED_FILTERS = ['select', 'tile', 'scale'] as const;
 /** Filters that improve results when present but are not required. */
-export const OPTIONAL_FILTERS = ['scdet', 'drawtext', 'lut3d', 'vignette', 'noise', 'eq', 'blend'] as const;
+export const OPTIONAL_FILTERS = ['scdet', 'drawtext', 'lut3d', 'vignette', 'noise', 'eq', 'blend', 'xfade'] as const;
 
 export type ToolName = 'ffmpeg' | 'ffprobe';
 export type BinarySource = 'env' | 'system' | 'bundled';
