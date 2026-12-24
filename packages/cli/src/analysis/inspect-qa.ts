@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseMetadataPrint } from '../media/metadata.js';
 import { roundSeconds } from '../media/time.js';
 import { runFfmpeg, type MediaTools } from '../media/tools.js';
-import type { Beat } from './beats.js';
+import type { AudioDynamics, Beat } from './beats.js';
 import type { SceneCut } from './scenes.js';
 
 /** Consecutive frame luma delta (0-255) below which frames are considered frozen/dead. */
@@ -55,11 +55,20 @@ export const audioLoudnessSchema = z.object({
   warnings: z.array(z.string()),
 });
 
+export const editorialPacingSchema = z.object({
+  leadingSilentSeconds: z.number().nullable(),
+  trailingSilentSeconds: z.number().nullable(),
+  leadingDeadMotionSeconds: z.number(),
+  trailingDeadMotionSeconds: z.number(),
+  warnings: z.array(z.string()),
+});
+
 export type TimeSpan = z.infer<typeof timeSpanSchema>;
 export type MotionAnalysis = z.infer<typeof motionAnalysisSchema>;
 export type EdgeSeam = z.infer<typeof edgeSeamSchema>;
 export type AudioSyncSummary = z.infer<typeof audioSyncSchema>;
 export type AudioLoudness = z.infer<typeof audioLoudnessSchema>;
+export type EditorialPacing = z.infer<typeof editorialPacingSchema>;
 
 export interface MotionSample {
   time: number;
@@ -440,4 +449,90 @@ export async function measureAudioLoudness(
     'measuring audio loudness (ebur128)',
   );
   return parseEbur128Summary(stderr, options);
+}
+
+const EDGE_TOLERANCE_S = 0.2;
+const LEADING_SILENCE_WARN_S = 2.0;
+const TRAILING_SILENCE_WARN_S = 1.5;
+
+/**
+ * Flags weak openings (prolonged leading silence or dead intro motion) and dead trailing holds
+ * (including handheld/gameplay tails where camera sway defeats pixel-freeze detection).
+ */
+export function analyzeEditorialPacing(input: {
+  dynamics: AudioDynamics | null;
+  motion: MotionAnalysis;
+  range: { from: number; to: number };
+}): EditorialPacing {
+  const { dynamics, motion, range } = input;
+  const span = Math.max(0, range.to - range.from);
+  const warnings: string[] = [];
+
+  let leadingSilentSeconds: number | null = null;
+  let trailingSilentSeconds: number | null = null;
+  if (dynamics) {
+    if (dynamics.peak === null) {
+      leadingSilentSeconds = roundSeconds(span);
+      trailingSilentSeconds = roundSeconds(span);
+    } else {
+      let lead = 0;
+      let trail = 0;
+      for (const silence of dynamics.silences) {
+        if (silence.to <= range.from || silence.from >= range.to) continue;
+        const clippedFrom = Math.max(range.from, silence.from);
+        const clippedTo = Math.min(range.to, silence.to);
+        const clippedDur = roundSeconds(Math.max(0, clippedTo - clippedFrom));
+        if (clippedDur <= 0) continue;
+        if (silence.from <= range.from + EDGE_TOLERANCE_S && clippedFrom <= range.from + EDGE_TOLERANCE_S) {
+          lead = Math.max(lead, clippedDur);
+        }
+        if (silence.to >= range.to - EDGE_TOLERANCE_S && clippedTo >= range.to - EDGE_TOLERANCE_S) {
+          trail = Math.max(trail, clippedDur);
+        }
+      }
+      leadingSilentSeconds = roundSeconds(lead);
+      trailingSilentSeconds = roundSeconds(trail);
+    }
+  }
+
+  let leadingDeadMotionSeconds = 0;
+  let trailingDeadMotionSeconds = 0;
+  for (const dead of motion.deadRanges) {
+    if (dead.to <= range.from || dead.from >= range.to) continue;
+    const clippedFrom = Math.max(range.from, dead.from);
+    const clippedTo = Math.min(range.to, dead.to);
+    const clippedDur = roundSeconds(Math.max(0, clippedTo - clippedFrom));
+    if (clippedDur <= 0) continue;
+    if (dead.from <= range.from + EDGE_TOLERANCE_S && clippedFrom <= range.from + EDGE_TOLERANCE_S) {
+      leadingDeadMotionSeconds = Math.max(leadingDeadMotionSeconds, clippedDur);
+    }
+    if (dead.to >= range.to - EDGE_TOLERANCE_S && clippedTo >= range.to - EDGE_TOLERANCE_S) {
+      trailingDeadMotionSeconds = Math.max(trailingDeadMotionSeconds, clippedDur);
+    }
+  }
+
+  if (span >= 4) {
+    if (dynamics && dynamics.peak === null) {
+      warnings.push(`Audio track is completely silent across the inspected ${span.toFixed(1)}s range.`);
+    } else {
+      if (leadingSilentSeconds !== null && leadingSilentSeconds >= LEADING_SILENCE_WARN_S) {
+        warnings.push(
+          `Weak hook / leading silence: ${leadingSilentSeconds.toFixed(1)}s of silence at start — consider starting on voice or action.`,
+        );
+      }
+      if (trailingSilentSeconds !== null && trailingSilentSeconds >= TRAILING_SILENCE_WARN_S) {
+        warnings.push(
+          `Trailing silent hold: ${trailingSilentSeconds.toFixed(1)}s of silence at end — trim the tail if unintended.`,
+        );
+      }
+    }
+  }
+
+  return editorialPacingSchema.parse({
+    leadingSilentSeconds,
+    trailingSilentSeconds,
+    leadingDeadMotionSeconds: roundSeconds(leadingDeadMotionSeconds),
+    trailingDeadMotionSeconds: roundSeconds(trailingDeadMotionSeconds),
+    warnings,
+  });
 }

@@ -39,16 +39,18 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 ### Multi-POV, fast-iteration & QA commands
 
 - **Raw multi-track prep:** `bayaan tracks <files...>` profiles silent/duplicate/distinct audio streams; `bayaan sync --master <file> <targets...>` computes offsets onto the master clock; `bayaan inspect <video> --fast-seek --step 120` scans multi-hour footage quickly.
-- **Audio & transcripts:** `bayaan transcribe <input>` extracts compact searchable `.json`/`.md` transcripts (use transcripts for long-file search, exact timestamps, sync anchors, and caption QA; use native audio reading only on short 5–30 s clips for tone, delivery, and music feel).
-- **Multi-ref benchmarking:** `bayaan compare` summarizes cuts, avg shot length, BPM, silences, and palette across analyzed references; `bayaan new <dir> --blank` skips copying reference media for original edits.
-- **Pre-render gate & fast polish:** run `bayaan audit` before full renders to catch missing assets, EOF overflows, duplicate clips, overlapping unmuted audio, and Remotion version drift. Use `bayaan remux-audio` for audio-only tweaks and `bayaan patch` for single frame-range edits.
+- **Audio & transcripts:** `bayaan transcribe <input> --word-timestamps` extracts compact searchable `.json`/`.md` transcripts with word-level timing (use transcripts for long-file search, exact timestamps, sync anchors, and caption QA; use native audio reading only on short 5–30 s clips for tone, delivery, and music feel).
+- **Multi-ref benchmarking & original story edits:** `bayaan compare` summarizes cuts, avg shot length, BPM, silences, and palette across analyzed references; `bayaan new <dir> --blank` scaffolds an original edit (follow the `bayaan-story-edit` skill for creator hooks, Grandma Test, visual depth, real Foley SFX, and filmic grading).
+- **Pre-render gate, grading & fast polish:** run `bayaan audit` before full renders to catch missing assets, EOF overflows, duplicate clips, overlapping unmuted audio, and Remotion version drift. Use `bayaan grade` for 3D `.cube` LUT, vignette, and luma grain passes, `bayaan remux-audio` for audio-only tweaks, and `bayaan patch` for single frame-range edits.
 
 ### Score an edit without hard-coded timestamps
 
-1. Start with approved local music. Only if asked to search online, use `bayaan music search "piano" --json`
+1. Start with approved local music and Foley/SFX. Only if asked to search online, use
+   `bayaan music search "piano" --json` or `bayaan sfx search "whoosh" --json`
    (Openverse metadata only). Verify rights at the source. Never invent credits or reuse reference audio.
 2. Run `bayaan audio profile work/music/theme.wav --window 5 --json`. Use `curve` and `sections` to
-   choose source offsets, then listen around cuts. Save `.bayaan/audio.json`, substituting real IDs:
+   choose source offsets, then listen around cuts. Save `.bayaan/audio.json`, substituting real IDs
+   (use real WAV/FLAC sample cues via `src` for Foley/SFX, or built-in synth hits):
 
 ```json
 {

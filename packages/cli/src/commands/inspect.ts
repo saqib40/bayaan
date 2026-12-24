@@ -7,14 +7,17 @@ import {
   DEFAULT_MAX_TRUE_PEAK_DBFS,
   DEFAULT_TARGET_LUFS,
   analyzeCutAudioAlignment,
+  analyzeEditorialPacing,
   analyzeMotionRanges,
   audioLoudnessSchema,
   audioSyncSchema,
   edgeSeamSchema,
+  editorialPacingSchema,
   inspectEdgeSeams,
   measureAudioLoudness,
   motionAnalysisSchema,
   type EdgeSeam,
+  type EditorialPacing,
 } from '../analysis/inspect-qa.js';
 import { detectScenes } from '../analysis/scenes.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
@@ -86,6 +89,7 @@ export const inspectResultSchema = z.object({
       loudness: audioLoudnessSchema.optional(),
     })
     .nullable(),
+  editorial: editorialPacingSchema.optional(),
   warnings: z.array(z.string()),
   range: z.object({ from: z.number(), to: z.number() }),
   grid: z.object({
@@ -208,6 +212,7 @@ export async function inspectVideo(
   let motion: z.infer<typeof motionAnalysisSchema>;
   let edgeSeams: EdgeSeam[] = [];
   let audio: z.infer<typeof inspectResultSchema>['audio'] = null;
+  let editorial: EditorialPacing | undefined;
   const warnings: string[] = [];
 
   if (fastSeek && stepTimestamps) {
@@ -268,6 +273,12 @@ export async function inspectVideo(
       warnings.push(`${seam.edge} ${label} (~${seam.widthPx}px; edge luma ${seam.edgeMean} vs interior ${seam.interiorMean}).`);
     }
     if (loudness) warnings.push(...loudness.warnings);
+    editorial = analyzeEditorialPacing({
+      dynamics: audio?.dynamics ?? null,
+      motion,
+      range: { from: roundSeconds(parsedFrom), to: roundSeconds(to) },
+    });
+    warnings.push(...editorial.warnings);
   }
 
   const tiles = Array.from({ length: layout.tiles }, (_, index) => {
@@ -308,6 +319,7 @@ export async function inspectVideo(
     motion,
     edgeSeams,
     audio,
+    ...(editorial ? { editorial } : {}),
     warnings,
     range: { from: roundSeconds(parsedFrom), to: roundSeconds(to) },
     grid: { tiles: layout.tiles, cols: layout.columns, rows: layout.rows, fps: layout.fps },

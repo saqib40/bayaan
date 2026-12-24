@@ -62,6 +62,7 @@
     "  timeline                       Edit scene timing and linked audio",
     "  audio                          Profile tracks and build timeline-linked score and effects",
     "  music                          Discover music metadata online (explicit opt-in)",
+    "  sfx                            Discover sound effect and Foley metadata online (explicit opt-in)",
     "  tracks <files...>              Profile audio streams across raw multi-track media files (silent, duplicate, or",
     "                                 distinct)",
     "  sync [options] <targets...>    Align multi-POV media files onto a master clock via FFT envelope correlation and",
@@ -76,6 +77,7 @@
     "  new [options] [dir]            Scaffold a Remotion project from an analyzed reference or as a blank project",
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
     "                                 step",
+    "  grade [options] <input>        Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
     "  audit [options] [dir]          Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
@@ -851,6 +853,18 @@
                   "samples": {
                     "type": "number"
                   },
+                  "sfxChannels": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 1
+                      },
+                      {
+                        "type": "number",
+                        "const": 2
+                      }
+                    ]
+                  },
                   "sections": {
                     "type": "array",
                     "items": {
@@ -1170,6 +1184,18 @@
                   },
                   "samples": {
                     "type": "number"
+                  },
+                  "sfxChannels": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 1
+                      },
+                      {
+                        "type": "number",
+                        "const": 2
+                      }
+                    ]
                   },
                   "sections": {
                     "type": "array",
@@ -1528,6 +1554,18 @@
           "samples": {
             "type": "number"
           },
+          "sfxChannels": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 1
+              },
+              {
+                "type": "number",
+                "const": 2
+              }
+            ]
+          },
           "sections": {
             "type": "array",
             "items": {
@@ -1644,6 +1682,143 @@
         "",
         "Arguments:",
         "  query            1-2 search keywords work best on Openverse (e.g. \"cinematic\", \"dark piano\")",
+        "",
+        "Options:",
+        "  --limit <count>  maximum results (1–20) (default: \"10\")",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "provider": {
+            "type": "string",
+            "const": "openverse"
+          },
+          "query": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "creator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "license": {
+                  "type": "string",
+                  "enum": [
+                    "CC0",
+                    "CC-BY"
+                  ]
+                },
+                "licenseVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseUrl": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "landingUrl": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "attribution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "durationSeconds": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "title",
+                "creator",
+                "license",
+                "licenseVersion",
+                "licenseUrl",
+                "landingUrl",
+                "attribution",
+                "durationSeconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "provider",
+          "query",
+          "results"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sfx search",
+      "description": "Send a query to Openverse for CC0 and CC BY sound effects metadata; verify licenses before use",
+      "arguments": [
+        {
+          "name": "query",
+          "description": "1-2 search keywords work best on Openverse (e.g. \"whoosh\", \"door creak\")",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--limit <count>",
+          "long": "--limit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "10",
+          "choices": null,
+          "description": "maximum results (1–20)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan sfx search [options] <query>",
+        "",
+        "Send a query to Openverse for CC0 and CC BY sound effects metadata; verify licenses before use",
+        "",
+        "Arguments:",
+        "  query            1-2 search keywords work best on Openverse (e.g. \"whoosh\", \"door creak\")",
         "",
         "Options:",
         "  --limit <count>  maximum results (1–20) (default: \"10\")",
@@ -2134,6 +2309,18 @@
           "description": "apply loudness normalization before transcription (useful for low-gain mics)"
         },
         {
+          "flags": "--word-timestamps",
+          "long": "--word-timestamps",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "extract word-level timestamps when supported by the provider (whisper-cli -ojf, OpenAI/Groq, Deepgram)"
+        },
+        {
           "flags": "--keyterms <list>",
           "long": "--keyterms",
           "short": null,
@@ -2172,6 +2359,8 @@
         "  --merge <offsets>  merge synced transcripts using an offsets.json from `bayaan sync`",
         "  --name <name>      output transcript name (default: slug of input file name)",
         "  --normalize        apply loudness normalization before transcription (useful for low-gain mics)",
+        "  --word-timestamps  extract word-level timestamps when supported by the provider (whisper-cli -ojf, OpenAI/Groq,",
+        "                     Deepgram)",
         "  --keyterms <list>  comma-separated prompt/keyterms hint for the STT provider",
         "  --out <path>       custom output path inside the project (writes .json and .md)",
         "  -h, --help         display help for command"
@@ -2209,6 +2398,11 @@
             ]
           },
           "segments": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "words": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -3310,6 +3504,43 @@
                 "type": "null"
               }
             ]
+          },
+          "editorial": {
+            "type": "object",
+            "properties": {
+              "leadingSilentSeconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "trailingSilentSeconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "leadingDeadMotionSeconds": {
+                "type": "number"
+              },
+              "trailingDeadMotionSeconds": {
+                "type": "number"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "leadingSilentSeconds",
+              "trailingSilentSeconds",
+              "leadingDeadMotionSeconds",
+              "trailingDeadMotionSeconds",
+              "warnings"
+            ],
+            "additionalProperties": false
           },
           "warnings": {
             "type": "array",
@@ -4636,6 +4867,215 @@
           "nextSteps",
           "warnings",
           "license"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "grade",
+      "description": "Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg",
+      "arguments": [
+        {
+          "name": "input",
+          "description": "input video file",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output MP4 path inside the project"
+        },
+        {
+          "flags": "--lut <file>",
+          "long": "--lut",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "3D .cube LUT file path"
+        },
+        {
+          "flags": "--intensity <strength>",
+          "long": "--intensity",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "1",
+          "choices": null,
+          "description": "LUT blend strength from 0 to 1"
+        },
+        {
+          "flags": "--grain <amount>",
+          "long": "--grain",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0",
+          "choices": null,
+          "description": "subtle luma-only film grain amount from 0 to 30"
+        },
+        {
+          "flags": "--vignette <amount>",
+          "long": "--vignette",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0",
+          "choices": null,
+          "description": "vignette strength from 0 to 1"
+        },
+        {
+          "flags": "--contrast <value>",
+          "long": "--contrast",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "1",
+          "choices": null,
+          "description": "contrast multiplier from 0.5 to 2"
+        },
+        {
+          "flags": "--saturation <value>",
+          "long": "--saturation",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "1",
+          "choices": null,
+          "description": "saturation multiplier from 0 to 2"
+        },
+        {
+          "flags": "--crf <value>",
+          "long": "--crf",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "18",
+          "choices": null,
+          "description": "x264 CRF quality from 0 to 51 (lower is higher quality)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan grade [options] <input>",
+        "",
+        "Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg",
+        "",
+        "Arguments:",
+        "  input                   input video file",
+        "",
+        "Options:",
+        "  --out <file>            output MP4 path inside the project",
+        "  --lut <file>            3D .cube LUT file path",
+        "  --intensity <strength>  LUT blend strength from 0 to 1 (default: \"1\")",
+        "  --grain <amount>        subtle luma-only film grain amount from 0 to 30 (default: \"0\")",
+        "  --vignette <amount>     vignette strength from 0 to 1 (default: \"0\")",
+        "  --contrast <value>      contrast multiplier from 0.5 to 2 (default: \"1\")",
+        "  --saturation <value>    saturation multiplier from 0 to 2 (default: \"1\")",
+        "  --crf <value>           x264 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
+        "  -h, --help              display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "input": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "lut": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "intensity": {
+            "type": "number"
+          },
+          "grain": {
+            "type": "number"
+          },
+          "vignette": {
+            "type": "number"
+          },
+          "contrast": {
+            "type": "number"
+          },
+          "saturation": {
+            "type": "number"
+          },
+          "crf": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "duration": {
+            "type": "number"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "input",
+          "out",
+          "lut",
+          "intensity",
+          "grain",
+          "vignette",
+          "contrast",
+          "saturation",
+          "crf",
+          "duration",
+          "width",
+          "height",
+          "warnings"
         ],
         "additionalProperties": false
       }

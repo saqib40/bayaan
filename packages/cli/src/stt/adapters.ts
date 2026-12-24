@@ -1,8 +1,52 @@
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { BayaanError } from '../errors.js';
 import type { ExecFn } from '../ffmpeg/run.js';
 import { roundSeconds } from '../media/time.js';
-import { buildCustomCommandArgv, parseImportedTranscript, transcriptSchema, type Transcript } from './transcript.js';
+import { buildCustomCommandArgv, parseImportedTranscript, transcriptSchema, type Transcript, type TranscriptWord } from './transcript.js';
+
+const STT_FETCH_TIMEOUT_MS = 120_000;
+
+function audioUploadInfo(audioPath: string): { mime: string; filename: string } {
+  const ext = path.extname(audioPath).toLowerCase();
+  if (ext === '.wav') return { mime: 'audio/wav', filename: 'audio.wav' };
+  if (ext === '.flac') return { mime: 'audio/flac', filename: 'audio.flac' };
+  if (ext === '.ogg') return { mime: 'audio/ogg', filename: 'audio.ogg' };
+  return { mime: 'audio/mpeg', filename: 'audio.mp3' };
+}
+
+/**
+ * Assigns each top-level word to at most one segment by maximum temporal overlap
+ * (tie-breaking on nearest segment midpoint) so boundary words are never duplicated.
+ */
+function partitionWordsToSegments(
+  words: readonly TranscriptWord[],
+  segments: readonly { start: number; end: number }[],
+): TranscriptWord[][] {
+  const buckets: TranscriptWord[][] = segments.map(() => []);
+  if (words.length === 0 || segments.length === 0) return buckets;
+  for (const word of words) {
+    const wordMid = (word.start + word.end) / 2;
+    let bestIdx = -1;
+    let bestOverlap = -1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      const overlap = Math.min(word.end, seg.end) - Math.max(word.start, seg.start);
+      const segMid = (seg.start + seg.end) / 2;
+      const dist = Math.abs(wordMid - segMid);
+      if (overlap > bestOverlap || (overlap === bestOverlap && dist < bestDist)) {
+        bestOverlap = overlap;
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0 && (bestOverlap > -0.05 || bestDist <= 0.25)) {
+      buckets[bestIdx]!.push(word);
+    }
+  }
+  return buckets;
+}
 
 export interface AdapterContext {
   source: string;
@@ -11,20 +55,22 @@ export interface AdapterContext {
   env: Record<string, string | undefined>;
   exec: ExecFn;
   keyterms?: string[];
+  wordTimestamps?: boolean;
   whisperPath?: string | null;
   whisperModel?: string | null;
   fetchFn?: typeof fetch;
 }
 
-/** Runs local `whisper-cli` (whisper.cpp) and parses its `-oj` JSON output into canonical format. */
+/** Runs local `whisper-cli` (whisper.cpp) and parses its `-oj` / `-ojf` JSON output into canonical format. */
 export async function transcribeWithWhisperCpp(ctx: AdapterContext): Promise<Transcript> {
   if (!ctx.whisperPath || !ctx.whisperModel) {
     throw new BayaanError(
       'Local whisper.cpp requires both WHISPER_CPP_BIN (`whisper-cli`) and WHISPER_CPP_MODEL (`ggml-*.bin`).',
     );
   }
-  const outPrefix = `${ctx.tempDir}/whisper`;
-  const args = ['-m', ctx.whisperModel, '-f', ctx.audioPath, '-oj', '-of', outPrefix];
+  const outPrefix = path.join(ctx.tempDir, 'whisper');
+  const jsonFlag = ctx.wordTimestamps ? '-ojf' : '-oj';
+  const args = ['-m', ctx.whisperModel, '-f', ctx.audioPath, jsonFlag, '-of', outPrefix];
   if (ctx.keyterms && ctx.keyterms.length > 0) {
     args.push('--prompt', ctx.keyterms.join(', '));
   }
@@ -44,9 +90,10 @@ export async function transcribeWithSarvam(ctx: AdapterContext): Promise<Transcr
   if (!apiKey) throw new BayaanError('SARVAM_API_KEY is not set.');
   const doFetch = ctx.fetchFn ?? fetch;
   const audioBytes = await readFile(ctx.audioPath);
+  const upload = audioUploadInfo(ctx.audioPath);
   const sarvamModel = ctx.env.SARVAM_STT_MODEL?.trim() || 'saaras:v4';
   const form = new FormData();
-  form.append('file', new Blob([audioBytes], { type: 'audio/mpeg' }), 'audio.mp3');
+  form.append('file', new Blob([audioBytes], { type: upload.mime }), upload.filename);
   form.append('model', sarvamModel);
   form.append('with_timestamps', 'true');
   if (ctx.keyterms?.length) form.append('prompt', ctx.keyterms.join(', '));
@@ -55,6 +102,7 @@ export async function transcribeWithSarvam(ctx: AdapterContext): Promise<Transcr
     method: 'POST',
     headers: { 'api-subscription-key': apiKey },
     body: form,
+    signal: AbortSignal.timeout(STT_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new BayaanError(`Sarvam STT failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
@@ -71,7 +119,7 @@ export async function transcribeWithSarvam(ctx: AdapterContext): Promise<Transcr
       end: roundSeconds(data.timestamps?.end_time_seconds?.[i] ?? 0),
     })) ?? [];
   const start = words[0]?.start ?? 0;
-  const end = words.at(-1)?.end ?? Math.max(start + 0.1, 0.1);
+  const end = Math.max(start + 0.1, words.at(-1)?.end ?? 0);
   return transcriptSchema.parse({
     source: ctx.source,
     provider: 'sarvam',
@@ -97,16 +145,22 @@ export async function transcribeWithWhisperApi(
   const doFetch = ctx.fetchFn ?? fetch;
 
   const audioBytes = await readFile(ctx.audioPath);
+  const upload = audioUploadInfo(ctx.audioPath);
   const form = new FormData();
-  form.append('file', new Blob([audioBytes], { type: 'audio/mpeg' }), 'audio.mp3');
+  form.append('file', new Blob([audioBytes], { type: upload.mime }), upload.filename);
   form.append('model', model);
   form.append('response_format', 'verbose_json');
+  if (ctx.wordTimestamps) {
+    form.append('timestamp_granularities[]', 'segment');
+    form.append('timestamp_granularities[]', 'word');
+  }
   if (ctx.keyterms?.length) form.append('prompt', ctx.keyterms.join(', '));
 
   const res = await doFetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
+    signal: AbortSignal.timeout(STT_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new BayaanError(`${kind} STT failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
@@ -114,17 +168,40 @@ export async function transcribeWithWhisperApi(
   const data = (await res.json()) as {
     language?: string;
     text?: string;
-    segments?: { start: number; end: number; text: string }[];
+    words?: { word: string; start: number; end: number }[];
+    segments?: { start: number; end: number; text: string; words?: { word: string; start: number; end: number }[] }[];
   };
-  const segments =
-    data.segments?.map((seg) => ({
-      start: roundSeconds(seg.start),
-      end: roundSeconds(seg.end),
-      speaker: null,
-      text: seg.text.trim(),
-      words: [],
-    })) ??
-    (data.text?.trim() ? [{ start: 0, end: 0.1, speaker: null, text: data.text.trim(), words: [] }] : []);
+  const topWords =
+    data.words
+      ?.map((w) => ({ word: w.word.trim(), start: roundSeconds(w.start), end: roundSeconds(w.end) }))
+      .filter((w) => w.word) ?? [];
+  const rawSegments = data.segments && data.segments.length > 0 ? data.segments : null;
+  const partitioned = rawSegments
+    ? partitionWordsToSegments(
+        topWords,
+        rawSegments.map((seg) => ({ start: roundSeconds(seg.start), end: roundSeconds(seg.end) })),
+      )
+    : [];
+  const segments = rawSegments
+    ? rawSegments.map((seg, idx) => {
+        const start = roundSeconds(seg.start);
+        const end = roundSeconds(seg.end);
+        const segWords = seg.words?.length
+          ? seg.words
+              .map((w) => ({ word: w.word.trim(), start: roundSeconds(w.start), end: roundSeconds(w.end) }))
+              .filter((w) => w.word)
+          : (partitioned[idx] ?? []);
+        return { start, end, speaker: null, text: seg.text.trim(), words: segWords };
+      })
+    : data.text?.trim()
+      ? [{
+          start: topWords[0]?.start ?? 0,
+          end: Math.max((topWords[0]?.start ?? 0) + 0.1, topWords.at(-1)?.end ?? 0),
+          speaker: null,
+          text: data.text.trim(),
+          words: topWords,
+        }]
+      : [];
   return transcriptSchema.parse({
     source: ctx.source,
     provider: `${kind}:${model}`,
@@ -140,19 +217,27 @@ export async function transcribeWithDeepgram(ctx: AdapterContext): Promise<Trans
   if (!apiKey) throw new BayaanError('DEEPGRAM_API_KEY is not set.');
   const doFetch = ctx.fetchFn ?? fetch;
   const audioBytes = await readFile(ctx.audioPath);
+  const upload = audioUploadInfo(ctx.audioPath);
   const url = 'https://api.deepgram.com/v1/listen?smart_format=true&utterances=true&diarize=true';
 
   const res = await doFetch(url, {
     method: 'POST',
-    headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'audio/mpeg' },
+    headers: { Authorization: `Token ${apiKey}`, 'Content-Type': upload.mime },
     body: audioBytes,
+    signal: AbortSignal.timeout(STT_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new BayaanError(`Deepgram STT failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   }
   const data = (await res.json()) as {
     results?: {
-      utterances?: { start: number; end: number; speaker?: number; transcript: string }[];
+      utterances?: {
+        start: number;
+        end: number;
+        speaker?: number;
+        transcript: string;
+        words?: { word: string; punctuated_word?: string; start: number; end: number }[];
+      }[];
       channels?: { detected_language?: string }[];
     };
   };
@@ -162,7 +247,14 @@ export async function transcribeWithDeepgram(ctx: AdapterContext): Promise<Trans
       end: roundSeconds(u.end),
       speaker: u.speaker !== undefined ? String(u.speaker) : null,
       text: u.transcript.trim(),
-      words: [],
+      words:
+        u.words
+          ?.map((w) => ({
+            word: (w.punctuated_word ?? w.word).trim(),
+            start: roundSeconds(w.start),
+            end: roundSeconds(w.end),
+          }))
+          .filter((w) => w.word) ?? [],
     })) ?? [];
   return transcriptSchema.parse({
     source: ctx.source,
@@ -177,7 +269,7 @@ export async function transcribeWithDeepgram(ctx: AdapterContext): Promise<Trans
 export async function transcribeWithCustomCommand(ctx: AdapterContext): Promise<Transcript> {
   const template = ctx.env.BAYAAN_STT_CUSTOM_CMD?.trim();
   if (!template) throw new BayaanError('BAYAAN_STT_CUSTOM_CMD is not set.');
-  const outputPath = `${ctx.tempDir}/custom-transcript.json`;
+  const outputPath = path.join(ctx.tempDir, 'custom-transcript.json');
   const { command, args } = buildCustomCommandArgv(template, { input: ctx.audioPath, output: outputPath });
   const res = await ctx.exec(command, args);
   if (res.exitCode !== 0) {

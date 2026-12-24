@@ -37,6 +37,7 @@ export interface TranscribeOptions {
   merge?: string;
   name?: string;
   normalize?: boolean;
+  wordTimestamps?: boolean;
   keyterms?: string;
   out?: string;
 }
@@ -57,6 +58,7 @@ export const transcribeResultSchema = z.object({
   json: z.string().nullable(),
   markdown: z.string().nullable(),
   segments: z.number().int(),
+  words: z.number().int().optional(),
   message: z.string().optional(),
 });
 
@@ -143,6 +145,7 @@ export async function transcribeMedia(
             env,
             exec: deps.exec,
             keyterms: options.keyterms?.split(',').map((s) => s.trim()).filter(Boolean),
+            wordTimestamps: options.wordTimestamps,
             whisperPath: readiness.whisperCli.path,
             whisperModel: readiness.whisperModel.path,
             fetchFn: deps.fetchFn,
@@ -160,6 +163,7 @@ export async function transcribeMedia(
           env,
           exec: deps.exec,
           keyterms: options.keyterms?.split(',').map((s) => s.trim()).filter(Boolean),
+          wordTimestamps: options.wordTimestamps,
           whisperPath: readiness.whisperCli.path,
           whisperModel: readiness.whisperModel.path,
           fetchFn: deps.fetchFn,
@@ -178,6 +182,7 @@ export async function transcribeMedia(
     writeFile(mdPath, formatTranscriptMarkdown(canonical), 'utf8'),
   ]);
 
+  const words = canonical.segments.reduce((sum, seg) => sum + seg.words.length, 0);
   return transcribeResultSchema.parse({
     ok: true,
     skipped: false,
@@ -186,6 +191,7 @@ export async function transcribeMedia(
     json: displayPath(jsonPath, deps.cwd),
     markdown: displayPath(mdPath, deps.cwd),
     segments: canonical.segments.length,
+    ...(words > 0 ? { words } : {}),
   });
 }
 

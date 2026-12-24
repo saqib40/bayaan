@@ -28,8 +28,21 @@ export { assertNoSymlinkWithin, assertNoSymlinksInTree, isWithin } from './safet
 export { flattenText } from './text.js';
 export { createOutput, type Output } from './output.js';
 export { profileAudio, audioProfileSchema, type AudioProfile } from './audio/profile.js';
-export { searchMusic, musicSearchSchema, type MusicSearch } from './audio/search.js';
+export { searchMusic, searchSfx, musicSearchSchema, sfxSearchSchema, type MusicSearch } from './audio/search.js';
+export { isSampleSfxCue, renderSfx, renderSfxStem, sfxSchema, type SfxCue, type SampleSfxCue, type SynthSfxCue, type SampleLoader } from './audio/sfx.js';
 export { buildAudio, audioBuildSchema, audioConfigSchema } from './commands/audio-build.js';
+export {
+  gradeVideo,
+  runGrade,
+  validateCubeLut,
+  buildGradeFilterGraph,
+  gradeResultSchema,
+  type GradeOptions,
+  type GradeResult,
+  type GradeDeps,
+  type ValidatedCubeLut,
+  type GradeFilterGraph,
+} from './commands/grade.js';
 export {
   retimeTimeline, retimeResultSchema, type RetimeOptions,
   rollTimeline, rollResultSchema, type RollOptions,
@@ -115,6 +128,7 @@ export {
   DEFAULT_MAX_TRUE_PEAK_DBFS,
   DEFAULT_TARGET_LUFS,
   analyzeCutAudioAlignment,
+  analyzeEditorialPacing,
   analyzeMotionRanges,
   detectEdgeSeams,
   evaluateLoudnessWarnings,
@@ -123,12 +137,14 @@ export {
   parseEbur128Summary,
   summarizeMotionSamples,
   audioLoudnessSchema,
+  editorialPacingSchema,
   motionAnalysisSchema,
   edgeSeamSchema,
   audioSyncSchema,
   type AudioLoudness,
   type AudioSyncSummary,
   type EdgeSeam,
+  type EditorialPacing,
   type MotionAnalysis,
   type MotionSample,
   type TimeSpan,
@@ -210,6 +226,7 @@ export {
 } from './stt/env.js';
 export {
   buildCustomCommandArgv,
+  extractWhisperTokensToWords,
   formatMergedTimelineMarkdown,
   formatTranscriptMarkdown,
   mergeTranscriptsToTimeline,
@@ -223,6 +240,8 @@ export {
   type MergedTimeline,
   type Transcript,
   type TranscriptSegment,
+  type TranscriptWord,
+  type WhisperCppToken,
 } from './stt/transcript.js';
 export {
   compareCaptionsToTranscript,

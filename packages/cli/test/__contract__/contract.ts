@@ -5,10 +5,11 @@ import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
 import { audioBuildSchema } from '../../src/commands/audio-build.js';
 import { audioProfileSchema } from '../../src/audio/profile.js';
-import { musicSearchSchema } from '../../src/audio/search.js';
+import { musicSearchSchema, sfxSearchSchema } from '../../src/audio/search.js';
 import { auditResultSchema } from '../../src/commands/audit.js';
 import { compareResultSchema } from '../../src/commands/compare.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
+import { gradeResultSchema } from '../../src/commands/grade.js';
 import { initResultSchema } from '../../src/commands/init.js';
 import { inspectResultSchema } from '../../src/commands/inspect.js';
 import { newResultSchema } from '../../src/commands/new.js';
@@ -34,10 +35,12 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   'audio profile': audioProfileSchema,
   'audio build': audioBuildSchema,
   'music search': musicSearchSchema,
+  'sfx search': sfxSearchSchema,
   compare: compareResultSchema,
   inspect: inspectResultSchema,
   new: newResultSchema,
   start: startResultSchema,
+  grade: gradeResultSchema,
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
   audit: auditResultSchema,

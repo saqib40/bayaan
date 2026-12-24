@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { profileAudio } from './audio/profile.js';
-import { searchMusic } from './audio/search.js';
+import { searchMusic, searchSfx } from './audio/search.js';
 import { buildAudio } from './commands/audio-build.js';
 import { flattenText } from './text.js';
 import { runAnalyze } from './commands/analyze.js';
@@ -13,6 +13,7 @@ import { runCompare } from './commands/compare.js';
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
+import { runGrade, type GradeOptions } from './commands/grade.js';
 import { runInit, type InitOptions } from './commands/init.js';
 import { DEFAULT_INSPECT_COLUMNS, DEFAULT_INSPECT_TILES, runInspect, type InspectOptions } from './commands/inspect.js';
 import { runNew } from './commands/new.js';
@@ -155,6 +156,24 @@ export function createProgram(): Command {
       }
     });
 
+  program.command('sfx').description('Discover sound effect and Foley metadata online (explicit opt-in)')
+    .command('search')
+    .description('Send a query to Openverse for CC0 and CC BY sound effects metadata; verify licenses before use')
+    .argument('<query>', '1-2 search keywords work best on Openverse (e.g. "whoosh", "door creak")')
+    .option('--limit <count>', 'maximum results (1–20)', '10')
+    .action(async (query: string, options: { limit: string }, command: Command) => {
+      const output = outputFor(command);
+      const result = await searchSfx(query, Number(options.limit));
+      output.result(result);
+      output.info(`${result.results.length} Openverse SFX results. Verify rights and attribution at the source.`);
+      if (result.results.length === 0) {
+        output.info('  tip  Openverse matches all words strictly; try 1-2 broader keywords (e.g. "whoosh", "footsteps", "impact").');
+      }
+      for (const item of result.results) {
+        output.info(flattenText(`  ${item.title} — ${item.creator ?? 'unknown'} · ${item.license} · ${item.landingUrl}`));
+      }
+    });
+
   program
     .command('tracks')
     .description('Profile audio streams across raw multi-track media files (silent, duplicate, or distinct)')
@@ -183,6 +202,7 @@ export function createProgram(): Command {
     .option('--merge <offsets>', 'merge synced transcripts using an offsets.json from `bayaan sync`')
     .option('--name <name>', 'output transcript name (default: slug of input file name)')
     .option('--normalize', 'apply loudness normalization before transcription (useful for low-gain mics)')
+    .option('--word-timestamps', 'extract word-level timestamps when supported by the provider (whisper-cli -ojf, OpenAI/Groq, Deepgram)')
     .option('--keyterms <list>', 'comma-separated prompt/keyterms hint for the STT provider')
     .option('--out <path>', 'custom output path inside the project (writes .json and .md)')
     .action(async (input: string | undefined, options: TranscribeOptions, command: Command) => {
@@ -300,6 +320,22 @@ export function createProgram(): Command {
     .option('--install', 'run `npm install` inside the new project directory')
     .action(async (video: string, dir: string | undefined, options: StartOptions, command: Command) => {
       process.exitCode = await runStart(outputFor(command), video, dir, options);
+    });
+
+  program
+    .command('grade')
+    .description('Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg')
+    .argument('<input>', 'input video file')
+    .requiredOption('--out <file>', 'output MP4 path inside the project')
+    .option('--lut <file>', '3D .cube LUT file path')
+    .option('--intensity <strength>', 'LUT blend strength from 0 to 1', '1')
+    .option('--grain <amount>', 'subtle luma-only film grain amount from 0 to 30', '0')
+    .option('--vignette <amount>', 'vignette strength from 0 to 1', '0')
+    .option('--contrast <value>', 'contrast multiplier from 0.5 to 2', '1')
+    .option('--saturation <value>', 'saturation multiplier from 0 to 2', '1')
+    .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
+    .action(async (input: string, options: GradeOptions, command: Command) => {
+      process.exitCode = await runGrade(input, options, outputFor(command));
     });
 
   program

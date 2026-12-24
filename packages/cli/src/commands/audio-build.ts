@@ -1,10 +1,10 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { licenseSchema, projectFile, recordMusicLicense } from '../audio/licenses.js';
+import { licenseSchema, projectFile, recordAudioLicenses } from '../audio/licenses.js';
 import { masterAudio, masterSchema, measurementSchema } from '../audio/master.js';
 import { addSection, duckMusic, duckingSchema, planScore, RATE, sectionSchema } from '../audio/score.js';
-import { renderSfx, sfxSchema } from '../audio/sfx.js';
+import { isSampleSfxCue, renderSfxStem, sfxSchema } from '../audio/sfx.js';
 import { parseAudioTimeline } from '../audio/timeline.js';
 import { voiceAlignment } from '../audio/voice-alignment.js';
 import { BayaanError } from '../errors.js';
@@ -19,11 +19,14 @@ export const audioConfigSchema = z.strictObject({
     src: z.string().min(1),
     sections: z.array(sectionSchema).min(1),
     license: licenseSchema.optional(),
-  }),
+  }).optional(),
   sfx: z.array(sfxSchema).default([]),
   ducking: duckingSchema.optional(),
   master: masterSchema.optional(),
-});
+}).refine(
+  (cfg) => cfg.music !== undefined || cfg.sfx.length > 0 || cfg.ducking !== undefined,
+  { message: 'Audio recipe must specify at least one of "music", "sfx", or "ducking".' },
+);
 
 const files = {
   bed: 'public/audio/score_bed.wav',
@@ -36,6 +39,7 @@ export const audioBuildSchema = z.object({
   files: z.object({ bed: z.string(), sfx: z.string(), mix: z.string() }),
   sampleRate: z.number(),
   samples: z.number(),
+  sfxChannels: z.union([z.literal(1), z.literal(2)]).optional(),
   sections: z.array(z.object({ act: z.string(), startSample: z.number(), endSample: z.number() })),
   ducking: z.object({ activeSeconds: z.number(), voiceOverMusicDb: z.number().nullable() }).optional(),
   measured: measurementSchema.optional(),
@@ -71,8 +75,8 @@ async function voiceFiles(root: string, patterns: string[]) {
   return matches;
 }
 
-async function decode(tools: MediaTools, temp: string, file: string, samples: number, offset = 0, hz?: number) {
-  const raw = path.join(temp, 'clip.f32');
+async function decode(tools: MediaTools, temp: string, name: string, file: string, samples: number, offset = 0, hz?: number) {
+  const raw = path.join(temp, `${name}.f32`);
   const filters = [`aresample=${RATE}`, `atrim=end_sample=${samples}`];
   if (hz) filters.push(`lowpass=f=${hz}`);
   await runFfmpeg(tools, [
@@ -85,7 +89,7 @@ async function decode(tools: MediaTools, temp: string, file: string, samples: nu
 
 async function writeStem(tools: MediaTools, temp: string, file: string, pcm: Float32Array, channels: number,
   warnings: string[], master?: z.infer<typeof masterSchema>) {
-  const raw = path.join(temp, 'stem.f32');
+  const raw = path.join(temp, `${path.basename(file, '.wav')}.f32`);
   await writeFile(raw, pcm);
   const args = ['-f', 'f32le', '-ar', String(RATE), '-ac', String(channels), '-i', raw, '-c:a', 'pcm_s24le'];
   if (master) return masterAudio(tools, args, file, 0, master, warnings, pcm.length / channels);
@@ -112,32 +116,54 @@ export async function stageAudio(edit: ProjectEdit, root: string, configPath: st
   const timeline = parseAudioTimeline(timelineSource);
   const samples = Math.round(timeline.durationInFrames * RATE / timeline.fps);
   if (samples < 1 || samples > 600 * RATE) throw new BayaanError('Audio builds support up to 10 minutes per composition.');
-  const source = sourcePath(root, config.music.src);
+  const musicSource = config.music ? sourcePath(root, config.music.src) : undefined;
   const voices = config.ducking ? await voiceFiles(root, config.ducking.under) : new Set<string>();
-  if (voices.has(source)) throw new BayaanError('The music source cannot also be a voice stem.');
-  const plan = planScore(timeline, config.music.sections);
-  const sfx = renderSfx(config.sfx, timeline, RATE);
+  if (musicSource && voices.has(musicSource)) throw new BayaanError('The music source cannot also be a voice stem.');
+  const plan = config.music ? planScore(timeline, config.music.sections) : [];
   const warnings: string[] = [];
   const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(), resolveFfprobe()]);
   const tools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec };
   const destinations = audioOutputs.map(file => projectFile(root, file));
-  if (destinations.includes(source) || destinations.includes(projectFile(root, configPath))) {
+  if ((musicSource && destinations.includes(musicSource)) || destinations.includes(projectFile(root, configPath))) {
     throw new BayaanError('Audio inputs cannot be generated outputs.');
   }
   const { temp } = edit;
   const staged = (file: string) => path.join(temp, path.basename(file));
+  let decodeIdx = 0;
+
+  const sfxSampleCues = config.sfx.filter(isSampleSfxCue);
+  const warnedMp3 = new Set<string>();
+  for (const cue of sfxSampleCues) {
+    const resolved = sourcePath(root, cue.src);
+    if (destinations.includes(resolved)) throw new BayaanError('Audio inputs cannot be generated outputs.');
+    if (/\.mp3$/i.test(cue.src) && ffmpeg.source === 'bundled' && !warnedMp3.has(cue.src)) {
+      warnedMp3.add(cue.src);
+      warnings.push(`MP3 SFX sample "${cue.src}" decoded with bundled ffmpeg may have ~25ms priming offset; prefer WAV/FLAC for tight hits.`);
+    }
+  }
+  if (config.ducking && !config.music) {
+    warnings.push('Ducking is configured without a music bed; voice stems will be mixed without ducking any music.');
+  }
+
+  const sfx = await renderSfxStem(config.sfx, timeline, RATE, async ({ src, srcStartS, maxSamples }) => {
+    const resolved = sourcePath(root, src);
+    return decode(tools, temp, `sfx-${decodeIdx++}`, resolved, maxSamples, srcStartS);
+  });
+
   const bed = new Float32Array(samples * 2);
-  for (const item of plan) {
-    if (item.mode === 'silence') continue;
-    const clip = await decode(tools, temp, source, item.stop - item.start + item.tail, item.srcStart, item.lowpassHz);
-    addSection(bed, clip, item);
+  if (musicSource) {
+    for (const item of plan) {
+      if (item.mode === 'silence') continue;
+      const clip = await decode(tools, temp, `bed-${decodeIdx++}`, musicSource, item.stop - item.start + item.tail, item.srcStart, item.lowpassHz);
+      addSection(bed, clip, item);
+    }
   }
   const mix = new Float32Array(bed.length);
   let ducking;
   if (config.ducking) {
     const alignment = voiceAlignment(timeline, config.ducking.sourceDurations, RATE);
     for (const voice of voices) {
-      alignment.add(mix, await decode(tools, temp, voice, alignment.samples));
+      alignment.add(mix, await decode(tools, temp, `vo-${decodeIdx++}`, voice, alignment.samples));
     }
     ducking = duckMusic(bed, mix, config.ducking);
     if (!ducking.activeSeconds) warnings.push('No voice activity exceeded the ducking threshold.');
@@ -147,14 +173,21 @@ export async function stageAudio(edit: ProjectEdit, root: string, configPath: st
     // A low-pass filter has a tail; preserve exact silence at explicit edits.
     for (const item of plan) bed.fill(0, 2 * (item.mode === 'silence' ? item.start : item.stop), 2 * item.end);
   }
-  for (let i = 0; i < mix.length; i++) mix[i] = mix[i]! + bed[i]! + sfx[Math.floor(i / 2)]!;
+  if (sfx.channels === 1) {
+    for (let i = 0; i < mix.length; i++) mix[i] = mix[i]! + bed[i]! + sfx.pcm[Math.floor(i / 2)]!;
+  } else {
+    for (let i = 0; i < mix.length; i++) mix[i] = mix[i]! + bed[i]! + sfx.pcm[i]!;
+  }
   await writeStem(tools, temp, staged(files.bed), bed, 2, warnings);
-  await writeStem(tools, temp, staged(files.sfx), sfx, 1, warnings);
+  await writeStem(tools, temp, staged(files.sfx), sfx.pcm, sfx.channels, warnings);
   const measured = await writeStem(tools, temp, staged(files.mix), mix, 2, warnings, config.master);
-  warnings.push(...await recordMusicLicense(root, config.music.src, config.music.license, temp));
+  warnings.push(...await recordAudioLicenses(root, {
+    ...(config.music ? { music: { src: config.music.src, license: config.music.license } } : {}),
+    ...(sfxSampleCues.length ? { sfxSamples: sfxSampleCues.map((cue) => ({ src: cue.src, license: cue.license })) } : {}),
+  }, temp));
   for (const file of audioOutputs) edit.publish(file, staged(file));
   return audioBuildSchema.parse({
-    ok: true, files, samples, sampleRate: RATE, ducking, measured, warnings,
+    ok: true, files, samples, sampleRate: RATE, sfxChannels: sfx.channels, ducking, measured, warnings,
     sections: plan.map(({ act, start, end }) => ({ act, startSample: start, endSample: end })),
   });
 }

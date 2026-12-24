@@ -69,10 +69,10 @@ bayaan doctor
 ```
 
 No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
-source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`),
-and whether Remotion is installed in the current directory (only needed later, for `new` projects and
-`render-range`). Reports optional `drawtext` availability (when absent, `zoom` and `inspect` fall back to
-built-in bitmap timestamp badges).
+source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`,
+`drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`), and whether Remotion is installed in the current directory
+(only needed later, for `new` projects and `render-range`). Reports optional `drawtext` availability (when absent,
+`zoom` and `inspect` fall back to built-in bitmap timestamp badges) and grading filter availability for `bayaan grade`.
 
 - Writes: nothing.
 - `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion }`.
@@ -182,15 +182,18 @@ Transcribe an audio/video file (or import `.srt`, `.vtt`, or `.json`) into canon
 and readable `.md`.
 
 ```text
-bayaan transcribe [input] [--provider <name>] [--from <file>] [--merge <offsets>] [--name <name>] [--normalize] [--keyterms <list>] [--out <path>]
+bayaan transcribe [input] [--provider <name>] [--from <file>] [--merge <offsets>] [--name <name>] [--normalize]
+                  [--word-timestamps] [--keyterms <list>] [--out <path>]
 ```
 
 - Providers: `auto` (default: local `whisper-cli` + model → first configured `.env` key → `BAYAAN_STT_CUSTOM_CMD`),
   `local`, `sarvam`, `deepgram`, `groq`, `openai`, `custom`, `off`.
+- `--word-timestamps` requests word-level `{ word, start, end }[]` timings across providers (`whisper-cli -ojf`,
+  OpenAI/Groq `timestamp_granularities[]=word`, Deepgram `utterances[].words[]`, and Sarvam word timestamps).
 - `--merge <offsets>` reads an `offsets.json` from `bayaan sync` plus `.bayaan/transcripts/*.json` and writes a single
-  chronological `merged-timeline.json` + `.md`.
+  chronological `merged-timeline.json` + `.md` (preserving shifted `words[]` when present).
 - Exits `0` cleanly with a setup hint when no STT provider is configured.
-- `--json`: `{ ok, skipped, provider, source, json, markdown, segments, message? }`.
+- `--json`: `{ ok, skipped, provider, source, json, markdown, segments, words?, message? }`.
 
 ## `bayaan zoom`
 
@@ -251,7 +254,8 @@ bayaan inspect <video> [--fps <fps>] [--step <seconds>] [--tiles <n>] [--columns
 | `--target-lufs <lufs>` | `-14` | Target integrated loudness (LUFS) for warnings (`target ± 3 LUFS`) |
 | `--max-true-peak <dbfs>` | `-1.0` | Maximum true peak (dBFS) before warning |
 
-- `--json`: `{ ok, video, sheet, metaFile, meta, crop, motion, edgeSeams, audio, warnings, range, grid, tiles }`.
+- `--json`: `{ ok, video, sheet, metaFile, meta, crop, motion, edgeSeams, audio, editorial?, warnings, range, grid, tiles }`.
+  `editorial` (present in full-decode mode) reports `{ leadingSilentSeconds, trailingSilentSeconds, leadingDeadMotionSeconds, trailingDeadMotionSeconds, warnings }` to flag weak silent hooks and trailing dead holds.
 - Exit: `0`; `1` for a URL, invalid range/options, or unreadable video; `2` without ffmpeg/ffprobe.
 
 ```bash
@@ -459,7 +463,20 @@ For a longer edit with dialogue, adapt this recipe to your own media, verified c
   },
   "sfx": [
     { "type": "sub_hit", "at": "scene01.start" },
-    { "type": "whoosh", "before": "scene02.start", "offsetS": -0.1 },
+    { "type": "whoosh", "before": "scene02.start", "offsetS": -0.1, "pan": -0.2 },
+    {
+      "src": "public/audio/sfx/impact.wav",
+      "at": "scene02.end",
+      "durationS": 0.6,
+      "fadeOutS": 0.08,
+      "gain": 0.85,
+      "pan": 0.25,
+      "license": {
+        "title": "Cinema Impact", "artist": "Example Foley",
+        "sourceUrl": "https://freesound.org/s/12345", "license": "CC0 1.0",
+        "creditLine": "Cinema Impact by Example Foley (CC0)"
+      }
+    },
     { "type": "riser", "during": "scene02" },
     { "type": "tick", "during": "scene04", "everyS": 1, "gain": 0.25 }
   ],
@@ -472,25 +489,26 @@ For a longer edit with dialogue, adapt this recipe to your own media, verified c
   Each range has a unique `id`, `from` and `durationInFrames`. Project code is never executed.
   The in-memory builder supports compositions up to 10 minutes. `timeline retime` and `timeline roll` rebuild automatically;
   rebuild manually after other timeline changes.
-- `act` selects a scene or act ID. Ranges cannot overlap. Gaps and `silence` mute music only.
-  `gain` is linear. `srcStart`, `fadeIn`, `fadeOut`, `crossfade` and `hardCutEnd` are seconds;
-  `hardCutEnd` mutes the end of the range. Put `crossfade` on the incoming section: the previous
-  source must extend past the cut by that amount. Do not also fade either side of that cut.
-- Optional `sfx` synthesizes `sub_hit`, `whoosh`, `riser`, `ui_pop` or `tick`. Use `at` or
-  `before` with `id.start` or `id.end` (`before` defaults to −0.1 seconds), or `during` with an
-  ID to fill a range. `everyS` repeats hits within that range. Override `durationS` and `gain` per cue.
+- `music` is optional when building SFX-only or dialogue+SFX mixes. `act` selects a scene or act ID. Ranges cannot
+  overlap. Gaps and `silence` mute music only. `gain` is linear. `srcStart`, `fadeIn`, `fadeOut`, `crossfade` and
+  `hardCutEnd` are seconds; `hardCutEnd` mutes the end of the range. Put `crossfade` on the incoming section: the
+  previous source must extend past the cut by that amount. Do not also fade either side of that cut.
+- Optional `sfx` supports both procedural synth hits (`sub_hit`, `whoosh`, `riser`, `ui_pop`, `tick`) and real
+  local audio sample cues (`src`, optional `srcStartS`, `durationS`, `fadeInS`, `fadeOutS`, `gain`, stereo `pan`
+  in `[-1, 1]`, and `license`). Use `at` or `before` with `id.start` or `id.end` (`before` defaults to −0.1 seconds),
+  or `during` with an ID to fill a range. `everyS` repeats hits within that range.
 - Optional `ducking.under` lists voice stems aligned to time zero, including leading silence.
   Bare names resolve under `public/audio/`; a trailing `*` matches a filename prefix.
   Music dips by `amountDb` (default −6) while voice exceeds `thresholdDb` (default −40 dBFS).
   `lowpassHz` optionally softens music under speech. The mix **includes** these voices.
-- Outputs are 48 kHz, 24-bit WAVs in `public/audio/`: `score_bed.wav` (ducked stereo music),
-  `sfx_stem.wav` (mono effects), `mix.wav` (stereo sum). Only the mix gets optional `master`
-  loudness and peak processing. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`
-  or use the separate stems with your existing dialogue, never both. Use `remux-audio` with
-  `--loudnorm` to verify the final AAC export; encoding can change peaks.
-- `--json` reports `files`, `sampleRate`, `samples`, `sections` with absolute sample bounds,
+- Outputs are 48 kHz, 24-bit WAVs in `public/audio/`: `score_bed.wav` (ducked stereo music, or silence on SFX-only builds),
+  `sfx_stem.wav` (mono when synth-only and unpanned, stereo when using sample cues or `pan`), `mix.wav` (stereo sum).
+  Only the mix gets optional `master` loudness and peak processing. Replace the timing guide with
+  `<Audio src={staticFile("audio/mix.wav")} />` or use the separate stems with your existing dialogue, never both.
+  Use `remux-audio` with `--loudnorm` to verify the final AAC export; encoding can change peaks.
+- `--json` reports `files`, `sampleRate`, `samples`, optional `sfxChannels` (`1` or `2`), `sections` with absolute sample bounds,
   optional `ducking` (active seconds and voice-to-music dB), optional `measured` and `warnings`.
-- The builder hashes the source, bed and mix in `.bayaan/audio-licenses.json` and regenerates
+- The builder hashes the source, bed, mix and any sample SFX files in `.bayaan/audio-licenses.json` and regenerates
   `.bayaan/CREDITS.md`. Missing license metadata produces a warning, not permission. `bayaan audit`
   warns on recognizable static imports with `reference-audio`, `audio-license-missing` or
   `audio-license-stale`. Dynamic paths may not be detected. Verify rights before publishing.
@@ -506,6 +524,49 @@ Explicit online lookup only: sends the query to Openverse, without uploading med
 Verify the original license, obtain the file separately and record the required credit. No API key is needed.
 
 See [music licensing](licensing.md#music-licensing) for how to retain evidence and credit other tracks.
+
+## `bayaan sfx search`
+
+```bash
+bayaan sfx search "whoosh" --limit 5 --json
+```
+
+Explicit online lookup for CC0 / CC BY sound effects and Foley via Openverse (`category=sound_effect`,
+primarily Freesound). Same rules as `bayaan music search`: `--limit` is 1–20 (default 10), no files are
+uploaded or downloaded, and no API key is required.
+
+## `bayaan grade`
+
+Apply a filmic color grade (optional 3D `.cube` LUT with intensity blend, contrast/saturation,
+vignette, and subtle luma-only film grain) to a video using FFmpeg.
+
+```text
+bayaan grade <input> --out <file> [--lut <file>] [--intensity <strength>] [--contrast <value>]
+             [--saturation <value>] [--vignette <amount>] [--grain <amount>] [--crf <value>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<input>` | | Input local video file |
+| `--out <file>` | | Output graded MP4 path (must be a distinct path inside the project) |
+| `--lut <file>` | | Optional 3D `.cube` LUT file (validated before encoding; max 64 MiB) |
+| `--intensity <strength>` | `1` | Blend strength for `--lut` (`0` = bypass LUT, `1` = full LUT) |
+| `--contrast <value>` | `1` | `eq` contrast multiplier (`0.5..2`) |
+| `--saturation <value>` | `1` | `eq` saturation multiplier (`0..2`) |
+| `--vignette <amount>` | `0` | Subtle radial vignette strength (`0..1`) |
+| `--grain <amount>` | `0` | Subtle luma-only temporal film grain (`0..30`) |
+| `--crf <value>` | `18` | H.264 output CRF quality (`0..51`, lower is higher quality) |
+
+- Stream-copies MP4-compatible audio (`aac`, `mp3`, `ac3`, `eac3`, `alac`, `opus`) and transcodes incompatible
+  audio (such as PCM WAV) to AAC automatically with a warning. Preserves BT.709 color tags (`colorspace`,
+  `color_primaries`, `color_trc`, `color_range`) and pads odd dimensions cleanly to even sizes.
+- `--json`: `{ ok, input, out, lut, intensity, grain, vignette, contrast, saturation, crf, duration, width, height, warnings }`.
+- Exit: `0`; `1` for invalid options/LUT or encoding failure; `2` when ffmpeg/ffprobe or required grading filters are unavailable.
+
+```bash
+bayaan grade out/video.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --contrast 1.04
+bayaan grade out/video.mp4 --out out/graded.mp4 --lut looks/film.cube --intensity 0.75 --json
+```
 
 ## `bayaan remux-audio`
 

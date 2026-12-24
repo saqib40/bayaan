@@ -195,8 +195,8 @@ Re-run `bayaan init` in an existing project to refresh the installed skills afte
 | Cursor before 2.4 | `cursor-rules` (opt-in) | `.cursor/rules/<name>.mdc` | never auto-detected |
 
 Skills: `bayaan-workflow` (phases and gates), `bayaan-analyze` (style spec), `bayaan-repair-loop` (check → zoom →
-fix → diff), `bayaan-brand-remap` (brief). For Remotion code itself they defer to the official
-`remotion-best-practices` skill.
+fix → diff), `bayaan-brand-remap` (brief), `bayaan-story-edit` (creator/footage-heavy story edits, hooks, Foley SFX & grading).
+For Remotion code itself they defer to the official `remotion-best-practices` skill.
 
 ## How changes are evaluated
 
