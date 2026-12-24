@@ -9,6 +9,7 @@ import { musicSearchSchema, sfxSearchSchema } from '../../src/audio/search.js';
 import { auditResultSchema } from '../../src/commands/audit.js';
 import { compareResultSchema } from '../../src/commands/compare.js';
 import { compositeResultSchema } from '../../src/commands/composite.js';
+import { cutoutResultSchema } from '../../src/commands/cutout.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
 import { exportMltResultSchema, exportOtioResultSchema } from '../../src/commands/export.js';
 import { gradeResultSchema } from '../../src/commands/grade.js';
@@ -44,6 +45,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   new: newResultSchema,
   start: startResultSchema,
   grade: gradeResultSchema,
+  cutout: cutoutResultSchema,
   'render-overlay': renderOverlayResultSchema,
   composite: compositeResultSchema,
   'export otio': exportOtioResultSchema,

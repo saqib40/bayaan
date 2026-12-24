@@ -71,6 +71,21 @@ export const editClipSchema = z
     message: 'Each clip must define outS, durationS, or sceneId.',
   });
 
+export const editMatteSchema = z
+  .strictObject({
+    /** Project-relative grayscale luma matte video MP4 or still PNG (white=foreground, black=background). */
+    src: mediaPathSchema,
+    /** Whether matte is a video MP4 (default) or a still grayscale PNG/WebP mask. */
+    kind: z.enum(['video', 'image']).default('video'),
+    /** Optional matte source in-point in seconds (defaults to overlay.inS for video mattes, 0 for image mattes). */
+    inS: z.number().finite().min(0).optional(),
+    /** Invert matte polarity (black=foreground, white=background). */
+    invert: z.boolean().default(false),
+  })
+  .refine((matte) => matte.kind !== 'image' || matte.inS === undefined || matte.inS === 0, {
+    message: 'Image mattes (kind: "image") cannot specify a non-zero inS.',
+  });
+
 export const editOverlaySchema = z
   .strictObject({
     id: xmlSafeLabelSchema,
@@ -91,10 +106,14 @@ export const editOverlaySchema = z
     width: z.number().int().positive().max(7680).optional(),
     /** Optional scaled height in pixels. */
     height: z.number().int().positive().max(4320).optional(),
+    /** Optional aspect-preserving fit mode (`cover` or `contain`, applied to width×height or canvas size). */
+    fit: z.enum(['cover', 'contain']).optional(),
     /** Alpha opacity multiplier in (0, 1]. */
     opacity: z.number().finite().gt(0).max(1).default(1),
     /** Whether src is a single still image (PNG/WebP) or an alpha video (ProRes 4444 / VP9). */
     kind: z.enum(['video', 'image']).default('video'),
+    /** Optional grayscale luma matte (from `bayaan cutout`) to mask this overlay via `alphamerge`. */
+    matte: editMatteSchema.optional(),
   })
   .refine((overlay) => overlay.atS !== undefined || overlay.sceneId !== undefined, {
     message: 'Each overlay must specify either atS or sceneId.',
@@ -139,6 +158,7 @@ export type EditGraphInput = z.input<typeof editGraphSchema>;
 export type EditGraph = z.infer<typeof editGraphSchema>;
 export type EditClip = z.infer<typeof editClipSchema>;
 export type EditOverlay = z.infer<typeof editOverlaySchema>;
+export type EditMatte = z.infer<typeof editMatteSchema>;
 export type EditTransition = z.infer<typeof editTransitionSchema>;
 
 export interface ResolvedClip {
@@ -156,6 +176,14 @@ export interface ResolvedClip {
   transitionIn?: EditTransition;
 }
 
+export interface ResolvedMatte {
+  src: string;
+  absSrc: string;
+  kind: 'video' | 'image';
+  inS: number;
+  invert: boolean;
+}
+
 export interface ResolvedOverlay {
   id: string;
   src: string;
@@ -169,7 +197,9 @@ export interface ResolvedOverlay {
   y: number;
   width?: number;
   height?: number;
+  fit?: 'cover' | 'contain';
   opacity: number;
+  matte?: ResolvedMatte;
 }
 
 export interface ResolvedEdit {
@@ -340,6 +370,23 @@ export async function resolveEditGraph(
       throw new BayaanError(`Overlay "${overlay.id}" resolved to non-positive duration.`);
     }
 
+    let resolvedMatte: ResolvedMatte | undefined;
+    if (overlay.matte) {
+      const matteAbsSrc = path.resolve(projectDir, overlay.matte.src);
+      if (!isWithin(projectDir, matteAbsSrc)) {
+        throw new BayaanError(`Overlay "${overlay.id}" matte path escapes project directory: ${overlay.matte.src}`);
+      }
+      await assertNoSymlinkWithin(projectDir, matteAbsSrc, 'read');
+      const overlayInS = overlay.kind === 'image' ? 0 : roundTime(overlay.inS);
+      resolvedMatte = {
+        src: overlay.matte.src,
+        absSrc: matteAbsSrc,
+        kind: overlay.matte.kind,
+        inS: overlay.matte.kind === 'image' ? 0 : roundTime(overlay.matte.inS ?? overlayInS),
+        invert: overlay.matte.invert,
+      };
+    }
+
     resolvedOverlays.push({
       id: overlay.id,
       src: overlay.src,
@@ -353,7 +400,9 @@ export async function resolveEditGraph(
       y: overlay.y,
       ...(overlay.width !== undefined ? { width: overlay.width } : {}),
       ...(overlay.height !== undefined ? { height: overlay.height } : {}),
+      ...(overlay.fit !== undefined ? { fit: overlay.fit } : {}),
       opacity: overlay.opacity,
+      ...(resolvedMatte ? { matte: resolvedMatte } : {}),
     });
   }
 

@@ -29,6 +29,7 @@ const exportBaseSchema = z.object({
   overlays: z.number().int(),
   duration: z.number(),
   fps: z.number(),
+  warnings: z.array(z.string()).optional(),
 });
 
 export const exportOtioResultSchema = exportBaseSchema.extend({ format: z.literal('otio') });
@@ -87,6 +88,14 @@ export async function exportOtio(
   const otio = buildOtioTimeline(edit, { relativePaths: options.relativePaths });
   await writeAtomic(outPath, `${JSON.stringify(otio, null, 2)}\n`);
 
+  const matteCount = edit.overlays.filter((o) => o.matte !== undefined).length;
+  const warnings =
+    matteCount > 0
+      ? [
+          `${matteCount} overlay(s) define a grayscale luma matte; OTIO stores matte paths under metadata.bayaan.matte only (NLEs will not auto-bind track mattes). For portable NLE transparency, export with \`bayaan cutout --fg-out <fg.mov>\` and reference the alpha .mov directly.`,
+        ]
+      : undefined;
+
   return exportOtioResultSchema.parse({
     ok: true,
     format: 'otio',
@@ -96,6 +105,7 @@ export async function exportOtio(
     overlays: edit.overlays.length,
     duration: edit.durationS,
     fps: edit.fps,
+    ...(warnings ? { warnings } : {}),
   });
 }
 
@@ -117,6 +127,14 @@ export async function exportMlt(
   const xml = buildMltXml(edit, { relativePaths: options.relativePaths });
   await writeAtomic(outPath, xml);
 
+  const matteCount = edit.overlays.filter((o) => o.matte !== undefined).length;
+  const warnings =
+    matteCount > 0
+      ? [
+          `${matteCount} overlay(s) define a grayscale luma matte, which MLT/Kdenlive export does not bind automatically (the overlay will render opaque). Use \`bayaan composite --engine ffmpeg\` or export alpha cutouts via \`bayaan cutout --fg-out <fg.mov>\`.`,
+        ]
+      : undefined;
+
   return exportMltResultSchema.parse({
     ok: true,
     format: 'mlt',
@@ -126,6 +144,7 @@ export async function exportMlt(
     overlays: edit.overlays.length,
     duration: edit.durationS,
     fps: edit.fps,
+    ...(warnings ? { warnings } : {}),
   });
 }
 
@@ -137,6 +156,7 @@ export async function runExportOtio(
   const result = await exportOtio(options, overrides);
   output.result(result);
   output.info(`Exported OpenTimelineIO timeline → ${result.out} (${result.clips} clips, ${result.overlays} overlays, ${result.duration}s @ ${result.fps} fps)`);
+  for (const warning of result.warnings ?? []) output.error(`warning: ${warning}`);
   return ExitCode.Ok;
 }
 
@@ -148,5 +168,6 @@ export async function runExportMlt(
   const result = await exportMlt(options, overrides);
   output.result(result);
   output.info(`Exported MLT/Kdenlive project → ${result.out} (${result.clips} clips, ${result.overlays} overlays, ${result.duration}s @ ${result.fps} fps)`);
+  for (const warning of result.warnings ?? []) output.error(`warning: ${warning}`);
   return ExitCode.Ok;
 }

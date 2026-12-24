@@ -193,19 +193,69 @@ export function buildCompositeFilterGraph(
         inputArgs.push(...decArgs, '-ss', String(overlay.inS), '-t', String(overlay.durationS), '-i', overlay.absSrc);
       }
 
-      const ovSteps: string[] = [`fps=${edit.fps}`, 'setsar=1', 'format=rgba'];
-      if (overlay.width !== undefined && overlay.height !== undefined) {
-        ovSteps.push(`scale=${overlay.width}:${overlay.height}`);
-      } else if (overlay.width !== undefined) {
-        ovSteps.push(`scale=${overlay.width}:-2`);
-      } else if (overlay.height !== undefined) {
-        ovSteps.push(`scale=-2:${overlay.height}`);
+      const colorMatrixStep =
+        overlay.kind === 'video' ? ['scale=in_color_matrix=bt709:out_color_matrix=bt709'] : [];
+      const geomStep = overlay.fit
+        ? fitFilter(overlay.width ?? edit.width, overlay.height ?? edit.height, overlay.fit)
+        : overlay.width !== undefined && overlay.height !== undefined
+          ? `scale=${overlay.width}:${overlay.height}`
+          : overlay.width !== undefined
+            ? `scale=${overlay.width}:-2`
+            : overlay.height !== undefined
+              ? `scale=-2:${overlay.height}`
+              : null;
+
+      if (overlay.matte) {
+        const matteIdx = nextInputIdx++;
+        if (overlay.matte.kind === 'image') {
+          inputArgs.push(
+            '-f', 'image2',
+            '-pattern_type', 'none',
+            '-framerate', String(edit.fps),
+            '-loop', '1',
+            '-t', String(overlay.durationS),
+            '-i', overlay.matte.absSrc,
+          );
+        } else {
+          inputArgs.push(
+            '-ss', String(overlay.matte.inS),
+            '-t', String(overlay.durationS),
+            '-i', overlay.matte.absSrc,
+          );
+        }
+
+        const fgSteps: string[] = [`fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
+        if (geomStep) fgSteps.push(geomStep);
+        fgSteps.push('settb=AVTB', 'setpts=PTS-STARTPTS');
+        chains.push(`[${inIdx}:v:0]${fgSteps.join(',')}[ovfg${idx}]`);
+
+        const mattePreSteps: string[] = [`fps=${edit.fps}`, 'setsar=1'];
+        if (overlay.fit) {
+          mattePreSteps.push(fitFilter(overlay.width ?? edit.width, overlay.height ?? edit.height, overlay.fit));
+        }
+        mattePreSteps.push('settb=AVTB', 'setpts=PTS-STARTPTS');
+        chains.push(`[${matteIdx}:v:0]${mattePreSteps.join(',')}[ovm_pre${idx}]`);
+        chains.push(`[ovm_pre${idx}][ovfg${idx}]scale2ref=w=iw:h=ih[ovm_s${idx}][ovfg_s${idx}]`);
+
+        const mattePostSteps = ['scale=out_range=pc', 'format=gray'];
+        if (overlay.matte.invert) mattePostSteps.push('negate');
+        mattePostSteps.push('settb=AVTB', 'setpts=PTS-STARTPTS');
+        chains.push(`[ovm_s${idx}]${mattePostSteps.join(',')}[ovm${idx}]`);
+
+        const opacityStep =
+          overlay.opacity < 0.999 ? `,colorchannelmixer=aa=${roundSeconds(overlay.opacity, 4)}` : '';
+        chains.push(
+          `[ovfg_s${idx}][ovm${idx}]alphamerge${opacityStep},settb=AVTB,setpts=PTS-STARTPTS+${overlay.atS}/TB[ov${idx}]`,
+        );
+      } else {
+        const ovSteps: string[] = [`fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
+        if (geomStep) ovSteps.push(geomStep);
+        if (overlay.opacity < 0.999) {
+          ovSteps.push(`colorchannelmixer=aa=${roundSeconds(overlay.opacity, 4)}`);
+        }
+        ovSteps.push('settb=AVTB', `setpts=PTS-STARTPTS+${overlay.atS}/TB`);
+        chains.push(`[${inIdx}:v:0]${ovSteps.join(',')}[ov${idx}]`);
       }
-      if (overlay.opacity < 0.999) {
-        ovSteps.push(`colorchannelmixer=aa=${roundSeconds(overlay.opacity, 4)}`);
-      }
-      ovSteps.push('settb=AVTB', `setpts=PTS-STARTPTS+${overlay.atS}/TB`);
-      chains.push(`[${inIdx}:v:0]${ovSteps.join(',')}[ov${idx}]`);
 
       const outPad = idx === edit.overlays.length - 1 ? '[vcomp_rgba]' : `[vrgba${idx + 1}]`;
       // Half-open [atS, endS) prevents double-drawing on back-to-back overlay cut boundaries (closed at final frame).
@@ -318,6 +368,9 @@ async function assertInputsExistAndDistinct(edit: ResolvedEdit, outPath: string)
   const allSources = [
     ...edit.clips.map((c) => ({ label: `clip "${c.id}"`, abs: c.absSrc, rel: c.src })),
     ...edit.overlays.map((o) => ({ label: `overlay "${o.id}"`, abs: o.absSrc, rel: o.src })),
+    ...edit.overlays.flatMap((o) =>
+      o.matte ? [{ label: `overlay "${o.id}" matte`, abs: o.matte.absSrc, rel: o.matte.src }] : [],
+    ),
     ...(edit.audio ? [{ label: 'audio', abs: edit.audio.absSrc, rel: edit.audio.src }] : []),
   ];
   for (const item of allSources) {
@@ -392,11 +445,16 @@ export async function compositeEdit(
   ]);
   const tools: MediaTools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec: deps.exec };
 
-  // Probe clips, video overlays, and optional master audio upfront to catch EOF overflows & detect VP9 alpha codecs.
-  const [clipProbes, overlayProbes, audioProbe] = await Promise.all([
+  // Probe clips, overlays, mattes, and optional master audio upfront to catch EOF overflows & detect VP9 alpha codecs.
+  const [clipProbes, overlayProbes, matteProbes, audioProbe] = await Promise.all([
     Promise.all(edit.clips.map((clip) => probeMedia(tools, clip.absSrc))),
     Promise.all(
       edit.overlays.map((ov) => (ov.kind === 'video' ? probeMedia(tools, ov.absSrc) : Promise.resolve(null))),
+    ),
+    Promise.all(
+      edit.overlays.map((ov) =>
+        ov.matte && ov.matte.kind === 'video' ? probeMedia(tools, ov.matte.absSrc) : Promise.resolve(null),
+      ),
     ),
     edit.audio ? probeAudioOnly(ffprobe.path, deps.exec, edit.audio.absSrc) : Promise.resolve(null),
   ]);
@@ -415,9 +473,21 @@ export async function compositeEdit(
   });
   edit.overlays.forEach((ov, idx) => {
     const p = overlayProbes[idx];
-    if (!p) return;
-    if (ov.inS >= p.duration) {
+    if (p && ov.inS >= p.duration) {
       throw new BayaanError(`Overlay "${ov.id}" (${ov.src}) inS (${ov.inS}s) is at or beyond source duration (${p.duration}s).`);
+    }
+    const mp = matteProbes[idx];
+    if (mp && ov.matte) {
+      if (ov.matte.inS >= mp.duration) {
+        throw new BayaanError(
+          `Overlay "${ov.id}" matte (${ov.matte.src}) inS (${ov.matte.inS}s) is at or beyond matte duration (${mp.duration}s).`,
+        );
+      }
+      if (ov.matte.inS + ov.durationS > mp.duration + EOF_TOLERANCE_S) {
+        throw new BayaanError(
+          `Overlay "${ov.id}" matte (${ov.matte.src}) requests [${ov.matte.inS}s, ${roundSeconds(ov.matte.inS + ov.durationS, 4)}s], exceeding matte duration (${mp.duration}s).`,
+        );
+      }
     }
   });
   if (edit.audio && audioProbe) {
@@ -439,6 +509,11 @@ export async function compositeEdit(
   const stagedOut = path.join(path.dirname(outPath), `.bayaan-composite-${process.pid}-${nonce}${outExt}`);
 
   if (requestedEngine === 'melt') {
+    if (edit.overlays.some((ov) => ov.matte !== undefined)) {
+      throw new BayaanError(
+        'MLT (`--engine melt`) does not currently support per-overlay grayscale luma mattes; use `--engine ffmpeg` (or `--engine auto`).',
+      );
+    }
     const melt = await detectMelt({ exec: deps.exec, ...deps.engineDetect });
     if (!melt.found || !melt.path) {
       const envHint = (deps.engineDetect.env?.BAYAAN_MELT ?? process.env.BAYAAN_MELT)?.trim();

@@ -48,6 +48,7 @@ export {
   editGraphSchema,
   editClipSchema,
   editOverlaySchema,
+  editMatteSchema,
   editAudioSchema,
   editTransitionSchema,
   resolveEditGraph,
@@ -56,11 +57,36 @@ export {
   type EditGraphInput,
   type EditClip,
   type EditOverlay,
+  type EditMatte,
   type EditTransition,
   type ResolvedEdit,
   type ResolvedClip,
   type ResolvedOverlay,
+  type ResolvedMatte,
 } from './edit/schema.js';
+export {
+  buildMatteCommandArgv,
+  recommendedRvmDownsample,
+  detectMattingCapabilities,
+  mattingReportSchema,
+  RVM_ONNX_PYTHON_SCRIPT,
+  type MatteCommandVars,
+  type MattingReport,
+  type MattingDetectDeps,
+} from './matting/rvm.js';
+export {
+  generateCutout,
+  runCutout,
+  normalizeKeyColor,
+  buildKeyMatteFilter,
+  cutoutResultSchema,
+  type CutoutBackend,
+  type ResolvedCutoutBackend,
+  type DespillMode,
+  type CutoutOptions,
+  type CutoutResult,
+  type CutoutDeps,
+} from './commands/cutout.js';
 export { buildOtioTimeline, type OtioExportOptions } from './edit/otio.js';
 export { buildMltXml, type MltExportOptions } from './edit/mlt.js';
 export {
