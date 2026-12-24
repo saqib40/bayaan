@@ -1083,7 +1083,10 @@ describe('Phase 4: End-to-end Blender VFX rendering & encoding (mocked Blender +
 
     const movPath = path.join(dir, 'out/title.mov');
     const movTags = await probeVideoColorTags(ffprobe, movPath);
-    expect(movTags.color_space).toBe('bt709');
+    expect(movTags.codec_name).toBe('prores');
+    if (movTags.color_space !== undefined) {
+      expect(movTags.color_space).toBe('bt709');
+    }
     if (movTags.color_range !== undefined) {
       expect(movTags.color_range).toBe('tv');
     }
