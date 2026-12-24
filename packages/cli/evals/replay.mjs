@@ -3,7 +3,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { grade } from './grade.mjs';
 import { binaries, measureRemux } from './media.mjs';
+import { replayMultiEngine } from './multi-engine.mjs';
 import { replayRipple, replayRoll } from './ripple.mjs';
+
+const OPTIONAL_BASE_COMMANDS = new Set(['timeline', 'grade', 'composite', 'export', 'cutout', 'vfx', 'route']);
 
 // Execute the public CLI as an agent would. Exit 3 is a measurement, not a process failure.
 export function replay(cli, cwd, { inputs, controls }) {
@@ -20,11 +23,16 @@ export function replay(cli, cwd, { inputs, controls }) {
     });
     const ms = Math.round(performance.now() - start);
     if (result.error) throw result.error;
-    // Only recognize the exact legacy Commander errors. Invalid options and
-    // failures inside an existing timeline command must still abort the run.
-    if (command === 'timeline' && result.status === 1 && result.stdout === '' &&
-        (result.stderr.trim() === "error: unknown command 'timeline'" ||
-          (args[0] === 'roll' && result.stderr.trim() === "error: unknown command 'roll'"))) {
+    // Only recognize exact legacy Commander "unknown command" errors when comparing against an older base.
+    // Invalid options and failures inside an existing command must still abort the run.
+    const errText = result.stderr.trim();
+    const unknownCmdPattern = (name) =>
+      new RegExp(`^error: unknown command '${name}'(?:\\r?\\n\\(Did you mean .+\\?\\))?$`);
+    const isUnknownLegacy = OPTIONAL_BASE_COMMANDS.has(command) && result.status === 1 && result.stdout === '' && (
+      unknownCmdPattern(command).test(errText) ||
+      (command === 'timeline' && args[0] === 'roll' && unknownCmdPattern('roll').test(errText))
+    );
+    if (isUnknownLegacy) {
       calls.push({ command, ms, jsonBytes: 0 });
       return null;
     }
@@ -99,5 +107,6 @@ export function replay(cli, cwd, { inputs, controls }) {
   record('audio/encoded-peak', Number.isFinite(peak) && peak <= -1, { peak, target: -1 });
   replayRipple(path.join(cwd, 'project'), path.join(controls, 'pulses.wav'), run, record);
   replayRoll(cwd, path.join(controls, 'pulses.wav'), input('montage'), control('shifted'), run, record);
+  replayMultiEngine(cwd, input('montage'), run, record);
   return { cases, calls };
 }

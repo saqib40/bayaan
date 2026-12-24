@@ -22,7 +22,7 @@ export function ffmpeg(args, input) {
 
 export function probe(file) {
   return JSON.parse(execFileSync(binaries.BAYAAN_FFPROBE, [
-    '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate,duration',
+    '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate,duration,color_space,color_primaries,color_transfer',
     '-of', 'json', file,
   ], { timeout: 30_000 })).streams;
 }

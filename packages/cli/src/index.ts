@@ -126,6 +126,23 @@ export {
   type VfxRenderResult,
 } from './commands/vfx.js';
 export {
+  ROUTING_INTENTS,
+  routingTierSchema,
+  routeRecommendationSchema,
+  availableTiersSchema,
+  routeResultSchema,
+  snapshotFromDoctor,
+  parseRoutingIntent,
+  planCapabilityRoute,
+  type RoutingIntent,
+  type RoutingTier,
+  type RouteRecommendation,
+  type AvailableTiers,
+  type RouteResult,
+  type CapabilitySnapshot,
+} from './routing/capabilities.js';
+export { routeCapabilities, runRoute, type RouteOptions } from './commands/route.js';
+export {
   exportOtio,
   exportMlt,
   runExportOtio,

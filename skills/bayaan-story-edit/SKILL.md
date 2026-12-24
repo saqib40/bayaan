@@ -86,7 +86,9 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
 
 ## Phase 5 — Pre-render audit, filmic grade & ruthless trim QA
 
-1. **Audit BEFORE rendering:** Run `bayaan audit --json` to catch missing assets, EOF overflows, overlapping
+1. **Route & audit BEFORE rendering:** Run `bayaan route --json` (or `bayaan route <intent> --json`) to pick the
+   highest-fidelity locally available tier (Remotion/FFmpeg, MLT, RVM/chroma matting, or Blender VFX) with automatic
+   fallbacks, then run `bayaan audit --json` to catch missing assets, EOF overflows, overlapping
    unmuted clips, or missing music/SFX licenses before paying full render time.
 2. **Hybrid compositing, subject matting & NLE handoff (for 4K / footage-heavy edits):** Instead of pushing
    heavy raw 4K camera footage through Chromium, render only your transparent HUD / captions with

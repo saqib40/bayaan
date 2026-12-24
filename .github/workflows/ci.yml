@@ -37,6 +37,18 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - name: Verify Phase 1-5 media tests against bundled 2018 FFmpeg
+        if: matrix.node == 22
+        shell: bash
+        run: |
+          FF="$(node -e 'const { createRequire } = require("node:module"); const r = createRequire(process.cwd() + "/packages/cli/package.json"); console.log(r("@ffmpeg-installer/ffmpeg").path)')"
+          FP="$(node -e 'const { createRequire } = require("node:module"); const r = createRequire(process.cwd() + "/packages/cli/package.json"); console.log(r("@ffprobe-installer/ffprobe").path)')"
+          BAYAAN_FFMPEG="$FF" BAYAAN_FFPROBE="$FP" npx --workspace packages/cli vitest run \
+            test/phase1-grade-and-pacing.test.ts \
+            test/phase2-edit-graph-compositor.test.ts \
+            test/phase3-subject-matting.test.ts \
+            test/phase4-blender-vfx.test.ts \
+            test/phase5-routing-and-pyramid.test.ts
 
   evaluation:
     name: Editing evaluation
