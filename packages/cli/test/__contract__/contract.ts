@@ -24,6 +24,7 @@ import { syncResultSchema } from '../../src/commands/sync.js';
 import { retimeResultSchema, rollResultSchema } from '../../src/commands/timeline-retime.js';
 import { tracksResultSchema } from '../../src/commands/tracks.js';
 import { transcribeResultSchema } from '../../src/commands/transcribe.js';
+import { vfxPresetsResultSchema, vfxRenderResultSchema } from '../../src/commands/vfx.js';
 import { renderRangeResultSchema } from '../../src/commands/render-range.js';
 import { zoomResultSchema } from '../../src/commands/zoom.js';
 import { checkResultSchema, diffResultSchema } from '../../src/diff/schemas.js';
@@ -50,6 +51,8 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   composite: compositeResultSchema,
   'export otio': exportOtioResultSchema,
   'export mlt': exportMltResultSchema,
+  'vfx presets': vfxPresetsResultSchema,
+  'vfx render': vfxRenderResultSchema,
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
   audit: auditResultSchema,

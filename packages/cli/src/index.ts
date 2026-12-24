@@ -92,6 +92,7 @@ export { buildMltXml, type MltExportOptions } from './edit/mlt.js';
 export {
   detectMelt,
   detectKdenlive,
+  detectBlender,
   detectEngines,
   engineStatusSchema,
   enginesReportSchema,
@@ -99,6 +100,31 @@ export {
   type EnginesReport,
   type EngineDetectDeps,
 } from './engines/detect.js';
+export {
+  VFX_PRESETS,
+  VFX_PRESET_IDS,
+  BLENDER_VFX_DRIVER_SCRIPT,
+  vfxPresetInfoSchema,
+  vfxJobConfigSchema,
+  parseHexToLinearRgb,
+  parseBlenderMajorVersion,
+  buildBlenderArgs,
+  type VfxPresetId,
+  type VfxPresetInfo,
+  type VfxJobConfig,
+} from './vfx/blender.js';
+export {
+  listVfxPresets,
+  renderVfx,
+  runVfxPresets,
+  runVfxRender,
+  vfxPresetsResultSchema,
+  vfxRenderResultSchema,
+  type VfxRenderOptions,
+  type VfxDeps,
+  type VfxPresetsResult,
+  type VfxRenderResult,
+} from './commands/vfx.js';
 export {
   exportOtio,
   exportMlt,

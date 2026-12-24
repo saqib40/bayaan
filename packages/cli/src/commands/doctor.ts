@@ -226,6 +226,18 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
         ? `[ok ] kdenlive ${report.engines.kdenlive.version ?? ''} found (${report.engines.kdenlive.path})`.replace('  ', ' ')
         : '[-- ] kdenlive not found (optional GUI NLE for `.kdenlive` / `.otio` exports)',
     );
+    if (report.engines.blender) {
+      const blenderEnv = overrides.engineDetect?.env?.BAYAAN_BLENDER?.trim()
+        ?? overrides.resolve?.env?.BAYAAN_BLENDER?.trim()
+        ?? process.env.BAYAAN_BLENDER?.trim();
+      output.info(
+        report.engines.blender.found
+          ? `[ok ] blender ${report.engines.blender.version ?? ''} found (${report.engines.blender.path})`.replace('  ', ' ')
+          : blenderEnv
+            ? `[-- ] BAYAAN_BLENDER invalid or not executable (${blenderEnv})`
+            : '[-- ] blender not found (optional Tier 3 3D VFX & filmic compositor for `bayaan vfx render`)',
+      );
+    }
   }
   if (report.matting) {
     output.info(

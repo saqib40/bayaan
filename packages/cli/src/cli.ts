@@ -28,6 +28,7 @@ import { runSync, type SyncOptions } from './commands/sync.js';
 import { retimeTimeline, rollTimeline, type RetimeOptions, type RollOptions } from './commands/timeline-retime.js';
 import { runTracks } from './commands/tracks.js';
 import { runTranscribe, type TranscribeOptions } from './commands/transcribe.js';
+import { runVfxPresets, runVfxRender, type VfxRenderOptions } from './commands/vfx.js';
 import { AGENT_IDS, agentTarget } from './init/agents.js';
 import { runRenderRange, type RenderRangeOptions } from './commands/render-range.js';
 import { runZoom, type ZoomOptions } from './commands/zoom.js';
@@ -416,6 +417,51 @@ export function createProgram(): Command {
     .option('--relative-paths', 'emit project-relative media paths instead of absolute paths')
     .action(async (options: ExportEditOptions, command: Command) => {
       process.exitCode = await runExportMlt(options, outputFor(command));
+    });
+
+  const vfxCmd = program
+    .command('vfx')
+    .description('Tier 3 Blender 4.x/5.x headless hero shots, 3D overlays and 32-bit filmic compositor');
+
+  vfxCmd
+    .command('presets')
+    .description('List built-in Blender VFX presets and report local Blender availability')
+    .action(async (_options: unknown, command: Command) => {
+      process.exitCode = await runVfxPresets(outputFor(command));
+    });
+
+  vfxCmd
+    .command('render')
+    .description('Render a Blender preset, .blend scene, or Python script headlessly into BT.709 MP4 or transparent alpha overlay')
+    .requiredOption('--out <file>', 'output .mp4, .mov, or .webm path inside the project')
+    .option('--preset <name>', 'built-in preset: title-3d, device-stage, or filmic-grade')
+    .option('--blend <file>', 'existing local .blend scene file to render headlessly')
+    .option('--script <file>', 'project-local Blender Python (.py) script receiving --bayaan-config <json>')
+    .option('--transparent', 'render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)')
+    .option('--width <px>', 'output width in even pixels (64-7680; default: 1920 or --input width)')
+    .option('--height <px>', 'output height in even pixels (64-4320; default: 1080 or --input height)')
+    .option('--fps <fps>', 'frame rate (1-120; default: 30, --scene-id fps, or --input fps)')
+    .option('--duration <seconds>', 'duration in seconds (>0 to 120; default: 4, --scene-id, or --input duration)')
+    .option('--scene-id <id>', 'inherit fps and duration from a scene ID in src/timeline.ts')
+    .option('--from-frame <frame>', 'explicit start frame (1-1000000)')
+    .option('--to-frame <frame>', 'explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)')
+    .option('--engine <name>', 'Blender render engine: auto, eevee, or cycles', 'auto')
+    .option('--samples <count>', 'render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)')
+    .option('--device <name>', 'Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless set)')
+    .option('--look <name>', 'color management view transform: agx, filmic, or standard (preset default: agx, omitted in --blend mode unless set)')
+    .option('--text <label>', '3D title text for --preset title-3d', 'BAYAAN')
+    .option('--accent <hex>', 'accent hex color (#RRGGBB) for 3D presets', '#38BDF8')
+    .option('--bg <hex>', 'background hex color (#RRGGBB) when opaque', '#090D16')
+    .option('--texture <file>', 'local image/video texture for --preset device-stage screen')
+    .option('--input <file>', 'input local video file (required for --preset filmic-grade)')
+    .option('--bloom <amount>', 'optical Fog Glow bloom strength (0 to 1) for filmic-grade', '0.35')
+    .option('--dispersion <amount>', 'subtle lens chromatic dispersion (0 to 0.05) for filmic-grade', '0.004')
+    .option('--vignette <amount>', 'optical compositor vignette strength (0 to 1) for filmic-grade', '0.2')
+    .option('--crf <value>', 'H.264/VP9 CRF quality from 0 to 51 (lower is higher quality)', '18')
+    .option('--timeout <seconds>', 'Blender render timeout in seconds (10-86400; default: 3600 or BAYAAN_BLENDER_TIMEOUT_MS)')
+    .option('--project <dir>', 'project directory (default: current directory)')
+    .action(async (options: VfxRenderOptions, command: Command) => {
+      process.exitCode = await runVfxRender(options, outputFor(command));
     });
 
   program

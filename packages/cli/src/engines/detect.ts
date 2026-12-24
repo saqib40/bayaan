@@ -1,4 +1,5 @@
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { createExec, type ExecFn } from '../ffmpeg/run.js';
@@ -12,6 +13,7 @@ export const engineStatusSchema = z.object({
 export const enginesReportSchema = z.object({
   melt: engineStatusSchema,
   kdenlive: engineStatusSchema,
+  blender: engineStatusSchema.optional(),
 });
 
 export type EngineStatus = z.infer<typeof engineStatusSchema>;
@@ -33,15 +35,24 @@ function isExecutableFile(filePath: string, platform: NodeJS.Platform): boolean 
   }
 }
 
+function readPathEnv(env: Record<string, string | undefined>, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    return (key ? env[key] : '') ?? '';
+  }
+  return env.PATH ?? '';
+}
+
 function findBinaryOnPath(
   names: readonly string[],
   env: Record<string, string | undefined>,
   platform: NodeJS.Platform,
 ): string | null {
-  const pathEnv = env.PATH ?? env.Path ?? '';
+  const pathEnv = readPathEnv(env, platform);
   const delimiter = platform === 'win32' ? ';' : ':';
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
-  const exts = platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  // Avoid .cmd/.bat shims on win32 because spawn runs with shell: false.
+  const exts = platform === 'win32' ? ['.exe', ''] : [''];
   for (const rawDir of pathEnv.split(delimiter)) {
     const dir = rawDir.trim().replace(/^"(.*)"$/, '$1');
     if (!dir) continue;
@@ -55,7 +66,11 @@ function findBinaryOnPath(
   return null;
 }
 
-function parseVersionLine(text: string): string | null {
+function parseVersionLine(text: string, prefixPattern?: RegExp): string | null {
+  if (prefixPattern) {
+    const specific = prefixPattern.exec(text);
+    if (specific?.[1]) return specific[1];
+  }
   const match = /(\d+\.\d+(?:\.\d+)?)/.exec(text);
   return match?.[1] ?? null;
 }
@@ -65,30 +80,34 @@ async function probeEngine(
   envOverrideKey: string | undefined,
   versionArgs: readonly string[],
   deps: EngineDetectDeps,
+  options: { timeoutMs?: number; versionPattern?: RegExp } = {},
 ): Promise<EngineStatus> {
   const override = envOverrideKey ? deps.env[envOverrideKey]?.trim() : undefined;
   let binPath: string | null;
   if (override) {
     // Explicit env override must never silently fall back to a different binary on PATH.
-    if (!isExecutableFile(override, deps.platform)) {
+    if (isExecutableFile(override, deps.platform)) {
+      binPath = override;
+    } else if (deps.platform === 'win32' && !override.toLowerCase().endsWith('.exe') && isExecutableFile(`${override}.exe`, deps.platform)) {
+      binPath = `${override}.exe`;
+    } else {
       return { found: false, path: null, version: null };
     }
-    binPath = override;
   } else {
     binPath = findBinaryOnPath(binaryNames, deps.env, deps.platform);
   }
   if (!binPath) return { found: false, path: null, version: null };
   try {
     const res = await deps.exec(binPath, [...versionArgs], {
-      timeout: 4000,
-      env: { QT_QPA_PLATFORM: deps.env.QT_QPA_PLATFORM ?? 'offscreen' },
+      timeout: options.timeoutMs ?? 4000,
+      env: { ...deps.env, QT_QPA_PLATFORM: deps.env.QT_QPA_PLATFORM ?? 'offscreen' },
     });
     if (res.exitCode !== 0) return { found: false, path: null, version: null };
     const combined = `${res.stdout}\n${res.stderr}`.trim();
     return {
       found: true,
       path: binPath,
-      version: parseVersionLine(combined),
+      version: parseVersionLine(combined, options.versionPattern),
     };
   } catch {
     return { found: false, path: null, version: null };
@@ -115,8 +134,62 @@ export async function detectKdenlive(overrides: Partial<EngineDetectDeps> = {}):
   return probeEngine(['kdenlive'], undefined, ['--version'], deps);
 }
 
-/** Probes optional Tier 1 external NLE/render engines without ever failing `bayaan doctor`. */
+function standardBlenderCandidates(platform: NodeJS.Platform, env: Record<string, string | undefined>): string[] {
+  if (platform === 'darwin') {
+    const home = env.HOME || os.homedir();
+    return [
+      '/Applications/Blender.app/Contents/MacOS/Blender',
+      ...(home ? [path.posix.join(home, 'Applications/Blender.app/Contents/MacOS/Blender')] : []),
+    ];
+  }
+  if (platform === 'win32') {
+    const pf = env.ProgramFiles || env.PROGRAMFILES || 'C:\\Program Files';
+    const base = path.win32.join(pf, 'Blender Foundation');
+    try {
+      const entries = readdirSync(base)
+        .filter((d) => /^Blender\s+\d/i.test(d))
+        .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+      return entries.map((d) => path.win32.join(base, d, 'blender.exe'));
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/** Resolves optional Tier 3 Blender 4.x/5.x executable from `BAYAAN_BLENDER`, `PATH`, or standard OS install paths. */
+export async function detectBlender(overrides: Partial<EngineDetectDeps> = {}): Promise<EngineStatus> {
+  const deps: EngineDetectDeps = {
+    env: overrides.env ?? process.env,
+    platform: overrides.platform ?? process.platform,
+    exec: overrides.exec ?? createExec(),
+  };
+  const probeOpts = { timeoutMs: 10_000, versionPattern: /Blender\s+(\d+\.\d+(?:\.\d+)?)/i };
+  const override = deps.env.BAYAAN_BLENDER?.trim();
+  if (override) {
+    return probeEngine(['blender'], 'BAYAAN_BLENDER', ['--version'], deps, probeOpts);
+  }
+  const onPath = await probeEngine(['blender'], undefined, ['--version'], deps, probeOpts);
+  if (onPath.found) return onPath;
+
+  for (const candidate of standardBlenderCandidates(deps.platform, deps.env)) {
+    if (isExecutableFile(candidate, deps.platform)) {
+      const found = await probeEngine([], 'BAYAAN_BLENDER', ['--version'], {
+        ...deps,
+        env: { ...deps.env, BAYAAN_BLENDER: candidate },
+      }, probeOpts);
+      if (found.found) return found;
+    }
+  }
+  return { found: false, path: null, version: null };
+}
+
+/** Probes optional Tier 1/3 external NLE & VFX engines without ever failing `bayaan doctor`. */
 export async function detectEngines(overrides: Partial<EngineDetectDeps> = {}): Promise<EnginesReport> {
-  const [melt, kdenlive] = await Promise.all([detectMelt(overrides), detectKdenlive(overrides)]);
-  return enginesReportSchema.parse({ melt, kdenlive });
+  const [melt, kdenlive, blender] = await Promise.all([
+    detectMelt(overrides),
+    detectKdenlive(overrides),
+    detectBlender(overrides),
+  ]);
+  return enginesReportSchema.parse({ melt, kdenlive, blender });
 }

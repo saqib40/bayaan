@@ -1,0 +1,682 @@
+import { z } from 'zod';
+import { BayaanError } from '../errors.js';
+
+export const VFX_PRESET_IDS = ['title-3d', 'device-stage', 'filmic-grade'] as const;
+export type VfxPresetId = (typeof VFX_PRESET_IDS)[number];
+
+export const vfxPresetInfoSchema = z.object({
+  id: z.enum(VFX_PRESET_IDS),
+  title: z.string(),
+  description: z.string(),
+  supportsTransparent: z.boolean(),
+  requiresInput: z.boolean(),
+  parameters: z.array(z.string()),
+});
+
+export type VfxPresetInfo = z.infer<typeof vfxPresetInfoSchema>;
+
+export const VFX_PRESETS: readonly VfxPresetInfo[] = [
+  {
+    id: 'title-3d',
+    title: '3D Extruded Hero Title',
+    description: 'Beveled metallic 3D typography with 3-point studio area lighting, auto-fit framing, eased camera push-in, and AgX filmic tone mapping.',
+    supportsTransparent: true,
+    requiresInput: false,
+    parameters: ['--text', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples'],
+  },
+  {
+    id: 'device-stage',
+    title: '3D Studio Device Stage',
+    description: 'Dark-studio 3D display slab with subtle floor reflections, softbox lighting, eased dolly, and optional local image/video screen texture.',
+    supportsTransparent: true,
+    requiresInput: false,
+    parameters: ['--texture', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples'],
+  },
+  {
+    id: 'filmic-grade',
+    title: '32-Bit Linear Filmic Compositor',
+    description: 'Blender 4.x/5.x Compositor pass on an existing video: AgX/Filmic view transform, optical Fog Glow bloom, lens dispersion, and optical vignette.',
+    supportsTransparent: false,
+    requiresInput: true,
+    parameters: ['--input', '--bloom', '--dispersion', '--vignette', '--look'],
+  },
+] as const;
+
+export const vfxJobConfigSchema = z.object({
+  mode: z.enum(['preset', 'blend', 'script']),
+  preset: z.enum(VFX_PRESET_IDS).optional(),
+  framesDir: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  fps: z.number().positive(),
+  fpsRational: z.string().optional(),
+  frameStart: z.number().int().min(1),
+  frameEnd: z.number().int().min(1),
+  transparent: z.boolean(),
+  engine: z.enum(['auto', 'eevee', 'cycles']),
+  samples: z.number().int().min(1).max(4096).optional(),
+  device: z.enum(['auto', 'cpu', 'gpu']).optional(),
+  look: z.enum(['agx', 'filmic', 'standard']).optional(),
+  text: z.string().optional(),
+  accentRgb: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  bgRgb: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  texturePath: z.string().optional(),
+  inputPath: z.string().optional(),
+  bloom: z.number().min(0).max(1).optional(),
+  dispersion: z.number().min(0).max(0.05).optional(),
+  vignette: z.number().min(0).max(1).optional(),
+});
+
+export type VfxJobConfig = z.infer<typeof vfxJobConfigSchema>;
+
+/** Parses `#RRGGBB` / `0xRRGGBB` / `RRGGBB` into linear sRGB-normalized `[r, g, b]` in `0..1` for Blender shaders. */
+export function parseHexToLinearRgb(raw: string, flag: string): [number, number, number] {
+  const match = /^(?:#|0x)?([0-9a-fA-F]{6})$/.exec(raw.trim());
+  if (!match?.[1]) {
+    throw new BayaanError(`${flag} must be a 6-digit hex color (e.g. #38BDF8 or 0x38BDF8); got "${raw}".`);
+  }
+  const hex = match[1];
+  const toLinear = (byte: number) => {
+    const c = byte / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(parseInt(hex.slice(0, 2), 16));
+  const g = toLinear(parseInt(hex.slice(2, 4), 16));
+  const b = toLinear(parseInt(hex.slice(4, 6), 16));
+  return [Math.round(r * 1e5) / 1e5, Math.round(g * 1e5) / 1e5, Math.round(b * 1e5) / 1e5];
+}
+
+/** Parses major version number from a Blender version string such as `"5.0.1"` or `"4.3.2"`. */
+export function parseBlenderMajorVersion(version: string | null | undefined): number | null {
+  if (!version) return null;
+  const match = /^(\d+)\./.exec(version.trim());
+  return match?.[1] ? Number.parseInt(match[1], 10) : null;
+}
+
+/**
+ * Builds deterministic headless Blender CLI argv:
+ * - Passes `-Y` (`--disable-autoexec`) in `--blend` mode to prevent untrusted `.blend` files from auto-running embedded Python.
+ * - Always passes `--python-exit-code 1` so Python exceptions inside Blender fail non-zero.
+ */
+export function buildBlenderArgs(options: {
+  mode: 'preset' | 'blend' | 'script';
+  blendPath?: string;
+  scriptPath: string;
+  configPath: string;
+}): string[] {
+  const args: string[] = ['-b'];
+  if (options.mode === 'blend' && options.blendPath) {
+    args.push('-Y', options.blendPath);
+  } else {
+    args.push('--factory-startup');
+  }
+  args.push(
+    '--python-exit-code',
+    '1',
+    '--python',
+    options.scriptPath,
+    '--',
+    '--bayaan-config',
+    options.configPath,
+  );
+  return args;
+}
+
+/**
+ * Self-contained Blender 4.x / 5.x headless Python driver.
+ * All dynamic parameters arrive via `--bayaan-config <json>` (never interpolated into source)
+ * and renders numbered PNG frames (`frame_000001.png`...) for Bayaan's deterministic FFmpeg encoder.
+ */
+export const BLENDER_VFX_DRIVER_SCRIPT = `import glob
+import json
+import math
+import os
+import sys
+import bpy
+
+
+def parse_config():
+    argv = sys.argv
+    if "--" not in argv:
+        raise RuntimeError("Missing '--' separator for bayaan config arguments")
+    extra = argv[argv.index("--") + 1:]
+    if "--bayaan-config" not in extra:
+        raise RuntimeError("Missing --bayaan-config <path>")
+    cfg_path = extra[extra.index("--bayaan-config") + 1]
+    with open(cfg_path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def has_linux_gpu_display():
+    if not sys.platform.startswith("linux"):
+        return True
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return True
+    return len(glob.glob("/dev/dri/renderD*")) > 0
+
+
+def set_prop_or_socket(node, prop, socket_name, value):
+    if socket_name and hasattr(node, "inputs") and socket_name in node.inputs:
+        node.inputs[socket_name].default_value = value
+        return True
+    if prop and hasattr(node, prop):
+        setattr(node, prop, value)
+        return True
+    return False
+
+
+def enable_cycles_gpu(scene, require_gpu):
+    addons = getattr(getattr(bpy.context, "preferences", None), "addons", None)
+    cycles_addon = addons.get("cycles") if addons is not None and hasattr(addons, "get") else None
+    prefs = getattr(cycles_addon, "preferences", None) if cycles_addon is not None else None
+    if prefs is not None:
+        for backend in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+            try:
+                prefs.compute_device_type = backend
+                prefs.get_devices()
+            except (TypeError, RuntimeError, AttributeError):
+                continue
+            gpus = [d for d in getattr(prefs, "devices", []) if getattr(d, "type", "CPU") != "CPU"]
+            if gpus:
+                for d in prefs.devices:
+                    d.use = getattr(d, "type", "CPU") != "CPU"
+                scene.cycles.device = "GPU"
+                return True
+    if require_gpu:
+        raise RuntimeError("--device gpu requested, but no supported Cycles GPU backend/device was found")
+    scene.cycles.device = "CPU"
+    return False
+
+
+def apply_samples_and_device(scene, samples, device):
+    engine = scene.render.engine
+    if engine == "CYCLES":
+        if samples is not None:
+            scene.cycles.samples = int(samples)
+        if device == "gpu":
+            enable_cycles_gpu(scene, require_gpu=True)
+        elif device == "auto":
+            enable_cycles_gpu(scene, require_gpu=False)
+        elif device == "cpu":
+            scene.cycles.device = "CPU"
+    else:
+        if samples is not None and hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = int(samples)
+
+
+def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu=False):
+    available = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+    if force_cycles_cpu and "CYCLES" in available:
+        scene.render.engine = "CYCLES"
+        scene.cycles.samples = 1
+        scene.cycles.use_denoising = False
+        scene.cycles.device = "CPU"
+        return
+
+    if requested_engine == "cycles":
+        engine = "CYCLES" if "CYCLES" in available else next(iter(available))
+    elif requested_engine == "auto" and not has_linux_gpu_display() and "CYCLES" in available:
+        # Avoid EEVEE EGL/display crashes on headless Linux CI/Docker/WSL environments.
+        engine = "CYCLES"
+    else:
+        # Blender 5.0+ uses BLENDER_EEVEE; Blender 4.2-4.5 uses BLENDER_EEVEE_NEXT; fallback to CYCLES.
+        engine = None
+        for cand in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "CYCLES"):
+            if cand in available:
+                engine = cand
+                break
+        if engine is None:
+            engine = next(iter(available))
+
+    scene.render.engine = engine
+    if engine == "CYCLES":
+        scene.cycles.use_denoising = True
+    apply_samples_and_device(scene, samples, device or "auto")
+
+
+def set_color_management(scene, look):
+    mapping = {
+        "agx": ("AgX", "AgX - Punchy", "Filmic"),
+        "filmic": ("Filmic", "Medium High Contrast", "Standard"),
+        "standard": ("Standard", "None", "Standard"),
+    }
+    primary, look_name, fallback = mapping.get(look, ("AgX", "AgX - Punchy", "Filmic"))
+    try:
+        scene.view_settings.view_transform = primary
+        try:
+            scene.view_settings.look = look_name
+        except TypeError:
+            scene.view_settings.look = "None"
+    except TypeError:
+        try:
+            scene.view_settings.view_transform = fallback
+        except TypeError:
+            scene.view_settings.view_transform = "Standard"
+        try:
+            scene.view_settings.look = "None"
+        except TypeError:
+            pass
+
+
+def configure_output(scene, cfg):
+    scene.render.resolution_x = int(cfg["width"])
+    scene.render.resolution_y = int(cfg["height"])
+    scene.render.resolution_percentage = 100
+
+    fps_rat = cfg.get("fpsRational")
+    if isinstance(fps_rat, str) and "/" in fps_rat:
+        parts = fps_rat.split("/", 1)
+        num = int(parts[0])
+        den = int(parts[1])
+        if num > 0 and den > 0:
+            if den == 1:
+                scene.render.fps = num
+                scene.render.fps_base = 1.0
+            else:
+                scene.render.fps = int(math.ceil(num / den))
+                scene.render.fps_base = (scene.render.fps * den) / float(num)
+    else:
+        fps = float(cfg["fps"])
+        if abs(fps - round(fps)) < 1e-4:
+            scene.render.fps = int(round(fps))
+            scene.render.fps_base = 1.0
+        else:
+            scene.render.fps = int(math.ceil(fps))
+            scene.render.fps_base = scene.render.fps / fps
+
+    scene.frame_start = int(cfg["frameStart"])
+    scene.frame_end = int(cfg["frameEnd"])
+    scene.frame_step = 1
+    scene.render.film_transparent = bool(cfg["transparent"])
+
+    # Sanitize scene render flags so .blend files with stereo/border/video settings render clean PNG frames.
+    if hasattr(scene.render, "use_multiview"):
+        scene.render.use_multiview = False
+    if hasattr(scene.render, "use_border"):
+        scene.render.use_border = False
+    if hasattr(scene.render, "use_crop_to_border"):
+        scene.render.use_crop_to_border = False
+    if hasattr(scene.render, "use_placeholder"):
+        scene.render.use_placeholder = False
+    if hasattr(scene.render, "use_overwrite"):
+        scene.render.use_overwrite = True
+
+    img_settings = scene.render.image_settings
+    # Blender 5.0 requires media_type = "IMAGE" before switching file_format to "PNG" on video-saved .blend files.
+    if hasattr(img_settings, "media_type"):
+        img_settings.media_type = "IMAGE"
+    if hasattr(img_settings, "color_management"):
+        img_settings.color_management = "FOLLOW_SCENE"
+    img_settings.file_format = "PNG"
+    img_settings.color_mode = "RGBA" if cfg["transparent"] else "RGB"
+    img_settings.color_depth = "8"
+    scene.render.filepath = os.path.join(cfg["framesDir"], "frame_")
+    scene.render.use_file_extension = True
+
+
+def clear_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def setup_world(scene, bg_rgb, transparent):
+    world = bpy.data.worlds.new("BayaanWorld")
+    scene.world = world
+    if bpy.app.version < (5, 0, 0):
+        world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.inputs["Color"].default_value = (bg_rgb[0], bg_rgb[1], bg_rgb[2], 1.0)
+    bg.inputs["Strength"].default_value = 0.0 if transparent else 1.0
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+
+def add_area_light(scene, name, location, rotation_deg, energy, size, color=(1.0, 1.0, 1.0)):
+    light_data = bpy.data.lights.new(name=name, type="AREA")
+    light_data.energy = energy
+    light_data.size = size
+    light_data.color = color
+    light_obj = bpy.data.objects.new(name=name, object_data=light_data)
+    scene.collection.objects.link(light_obj)
+    light_obj.location = location
+    light_obj.rotation_euler = tuple(math.radians(a) for a in rotation_deg)
+    return light_obj
+
+
+def add_animated_camera(scene, start_loc, end_loc, frame_start, frame_end, target_loc=(0.0, 0.0, 0.0), lens=50.0):
+    cam_data = bpy.data.cameras.new("BayaanCamera")
+    cam_data.lens = lens
+    cam_obj = bpy.data.objects.new("BayaanCamera", cam_data)
+    scene.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+
+    target = bpy.data.objects.new("BayaanCameraTarget", None)
+    target.location = target_loc
+    scene.collection.objects.link(target)
+
+    constraint = cam_obj.constraints.new(type="TRACK_TO")
+    constraint.target = target
+    constraint.track_axis = "TRACK_NEGATIVE_Z"
+    constraint.up_axis = "UP_Y"
+
+    cam_obj.location = start_loc
+    cam_obj.keyframe_insert(data_path="location", frame=int(frame_start))
+    cam_obj.location = end_loc
+    cam_obj.keyframe_insert(data_path="location", frame=int(frame_end))
+    return cam_obj
+
+
+def fit_object_to_camera_frustum(obj, width, height, cam_distance, lens=50.0, sensor_width=36.0):
+    view_layer = getattr(bpy.context, "view_layer", None)
+    if view_layer is not None and hasattr(view_layer, "update"):
+        view_layer.update()
+    dims = getattr(obj, "dimensions", None)
+    if not dims:
+        return
+    # Blender Object.dimensions is in local object space: FONT curves lie in local XY (Z is extrude thickness).
+    obj_w = float(dims[0])
+    obj_h = float(dims[1]) if len(dims) > 1 else 0.0
+    if obj_w <= 0.0 or obj_h <= 0.0:
+        return
+    aspect = float(width) / max(1.0, float(height))
+    if aspect >= 1.0:
+        vis_w = cam_distance * (sensor_width / lens)
+        vis_h = vis_w / aspect
+    else:
+        vis_h = cam_distance * (sensor_width / lens)
+        vis_w = vis_h * aspect
+    scale = min(1.0, (vis_w * 0.78) / obj_w, (vis_h * 0.72) / obj_h)
+    if scale < 1.0:
+        obj.scale = (scale, scale, scale)
+
+
+def build_title_3d(scene, cfg):
+    clear_scene()
+    scene = bpy.context.scene
+    accent = cfg.get("accentRgb") or [0.04, 0.50, 0.94]
+    bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
+    setup_world(scene, bg_rgb, bool(cfg["transparent"]))
+
+    font_curve = bpy.data.curves.new(type="FONT", name="BayaanHeroTitle")
+    font_curve.body = cfg.get("text") or "BAYAAN"
+    font_curve.align_x = "CENTER"
+    font_curve.align_y = "CENTER"
+    font_curve.extrude = 0.14
+    font_curve.bevel_depth = 0.025
+    font_curve.bevel_resolution = 4
+    font_obj = bpy.data.objects.new(name="BayaanHeroTitle", object_data=font_curve)
+    scene.collection.objects.link(font_obj)
+    font_obj.rotation_euler = (math.radians(90), 0.0, 0.0)
+    fit_object_to_camera_frustum(font_obj, cfg["width"], cfg["height"], cam_distance=4.6, lens=50.0)
+
+    mat = bpy.data.materials.new(name="TitleMetallic")
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+        bsdf.inputs["Metallic"].default_value = 0.85
+        bsdf.inputs["Roughness"].default_value = 0.22
+    font_obj.data.materials.append(mat)
+
+    add_area_light(scene, "KeyLight", (-3.2, -3.5, 3.0), (52, 0, -40), 260.0, 3.5, (1.0, 0.98, 0.95))
+    add_area_light(scene, "RimLight", (3.5, 2.5, 2.4), (65, 0, 130), 220.0, 2.5, tuple(accent))
+    add_area_light(scene, "FillLight", (2.8, -4.0, -1.2), (105, 0, 32), 70.0, 4.0, (0.75, 0.85, 1.0))
+
+    add_animated_camera(
+        scene,
+        (-0.45, -5.8, 0.25),
+        (0.25, -4.6, 0.05),
+        cfg["frameStart"],
+        cfg["frameEnd"],
+        (0.0, 0.0, 0.0),
+        lens=50.0,
+    )
+    return scene
+
+
+def build_device_stage(scene, cfg):
+    clear_scene()
+    scene = bpy.context.scene
+    accent = cfg.get("accentRgb") or [0.04, 0.50, 0.94]
+    bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
+    setup_world(scene, bg_rgb, bool(cfg["transparent"]))
+
+    # Studio floor (omitted when transparent so alpha stays clean).
+    if not cfg["transparent"]:
+        bpy.ops.mesh.primitive_plane_add(size=18.0, location=(0.0, 0.0, -1.15))
+        floor = bpy.context.active_object
+        floor_mat = bpy.data.materials.new("StudioFloor")
+        if bpy.app.version < (5, 0, 0):
+            floor_mat.use_nodes = True
+        bsdf = floor_mat.node_tree.nodes.get("Principled BSDF")
+        if bsdf:
+            bsdf.inputs["Base Color"].default_value = (
+                min(1.0, bg_rgb[0] * 1.4),
+                min(1.0, bg_rgb[1] * 1.4),
+                min(1.0, bg_rgb[2] * 1.4),
+                1.0,
+            )
+            bsdf.inputs["Roughness"].default_value = 0.25
+            bsdf.inputs["Metallic"].default_value = 0.2
+        floor.data.materials.append(floor_mat)
+
+    # Outer bezel slab (16:9 ratio).
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.0))
+    bezel = bpy.context.active_object
+    bezel.scale = (3.35, 0.12, 1.92)
+    bpy.ops.object.transform_apply(scale=True)
+    bev = bezel.modifiers.new(name="Bevel", type="BEVEL")
+    bev.width = 0.03
+    bev.segments = 4
+
+    bezel_mat = bpy.data.materials.new("DeviceBezel")
+    if bpy.app.version < (5, 0, 0):
+        bezel_mat.use_nodes = True
+    bsdf = bezel_mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (0.03, 0.035, 0.045, 1.0)
+        bsdf.inputs["Metallic"].default_value = 0.9
+        bsdf.inputs["Roughness"].default_value = 0.18
+    bezel.data.materials.append(bezel_mat)
+
+    # Emissive 16:9 display plane in front of bezel.
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, -0.065, 0.0), rotation=(math.radians(90), 0.0, 0.0))
+    screen = bpy.context.active_object
+    screen.scale = (3.16, 1.78, 1.0)
+    bpy.ops.object.transform_apply(scale=True)
+
+    screen_mat = bpy.data.materials.new("DeviceScreen")
+    if bpy.app.version < (5, 0, 0):
+        screen_mat.use_nodes = True
+    nt = screen_mat.node_tree
+    nt.nodes.clear()
+    out_node = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = 1.25
+    nt.links.new(emit.outputs["Emission"], out_node.inputs["Surface"])
+
+    texture_path = cfg.get("texturePath")
+    if texture_path and os.path.isfile(texture_path):
+        img = bpy.data.images.load(texture_path, check_existing=True)
+        size = getattr(img, "size", None)
+        if size is not None and len(size) >= 2 and size[0] == 0:
+            raise RuntimeError(f"Blender could not decode --texture file: {texture_path}")
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        if getattr(img, "source", None) == "MOVIE":
+            clip_frames = getattr(img, "frame_duration", 0) or 0
+            tex.image_user.frame_duration = clip_frames if clip_frames > 0 else (int(cfg["frameEnd"]) - int(cfg["frameStart"]) + 1)
+            tex.image_user.frame_start = int(cfg["frameStart"])
+            tex.image_user.frame_offset = 0
+            tex.image_user.use_cyclic = True
+            tex.image_user.use_auto_refresh = True
+        nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
+    else:
+        emit.inputs["Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+    screen.data.materials.append(screen_mat)
+
+    add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 220.0, 4.0, (1.0, 1.0, 1.0))
+    add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 180.0, 2.5, tuple(accent))
+
+    add_animated_camera(
+        scene,
+        (-1.15, -5.2, 0.35),
+        (0.35, -4.35, 0.12),
+        cfg["frameStart"],
+        cfg["frameEnd"],
+        (0.0, 0.0, 0.0),
+        lens=45.0,
+    )
+    return scene
+
+
+def build_filmic_grade(scene, cfg):
+    clear_scene()
+    scene = bpy.context.scene
+    input_path = cfg.get("inputPath")
+    if not input_path or not os.path.isfile(input_path):
+        raise RuntimeError(f"filmic-grade requires an existing --input video; got: {input_path}")
+
+    scene.render.use_compositing = True
+    # Blender 5.0+ uses scene.compositing_node_group + ShaderNodeMix; Blender 4.x uses scene.node_tree + CompositorNodeMixRGB.
+    is_blender_5 = bpy.app.version >= (5, 0, 0)
+    if is_blender_5:
+        nt = bpy.data.node_groups.new("BayaanFilmicCompositor", "CompositorNodeTree")
+        scene.compositing_node_group = nt
+        nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        out_node = nt.nodes.new("NodeGroupOutput")
+    else:
+        scene.use_nodes = True
+        nt = scene.node_tree
+        nt.nodes.clear()
+        out_node = nt.nodes.new("CompositorNodeComposite")
+
+    img = bpy.data.images.load(input_path, check_existing=True)
+    img_node = nt.nodes.new("CompositorNodeImage")
+    img_node.image = img
+    if getattr(img, "source", None) == "MOVIE":
+        img_user = getattr(img_node, "image_user", img_node)
+        frame_start = int(cfg["frameStart"])
+        frame_end = int(cfg["frameEnd"])
+        if hasattr(img_user, "frame_duration"):
+            img_user.frame_duration = frame_end - frame_start + 1
+        if hasattr(img_user, "frame_start"):
+            img_user.frame_start = frame_start
+        if hasattr(img_user, "frame_offset"):
+            img_user.frame_offset = frame_start - 1
+        if hasattr(img_user, "use_auto_refresh"):
+            img_user.use_auto_refresh = True
+
+    scale_node = nt.nodes.new("CompositorNodeScale")
+    set_prop_or_socket(scale_node, "space", "Type", "RENDER_SIZE")
+    set_prop_or_socket(scale_node, "frame_method", "Frame Type", "FIT")
+    nt.links.new(img_node.outputs["Image"], scale_node.inputs["Image"])
+    current_socket = scale_node.outputs["Image"]
+
+    bloom = float(cfg.get("bloom") or 0.0)
+    if bloom > 0.0:
+        glare = nt.nodes.new("CompositorNodeGlare")
+        set_prop_or_socket(glare, "glare_type", "Type", "FOG_GLOW")
+        set_prop_or_socket(glare, "quality", "Quality", "HIGH")
+        if hasattr(glare, "inputs") and "Strength" in glare.inputs:
+            # Blender 4.4+/5.0 uses 0..1 Strength socket instead of legacy -1..1 mix.
+            glare.inputs["Strength"].default_value = max(0.0, min(1.0, bloom))
+        else:
+            set_prop_or_socket(glare, "mix", "Mix", max(-1.0, min(1.0, -1.0 + bloom * 1.4)))
+        set_prop_or_socket(glare, "threshold", "Threshold", max(0.2, 1.15 - bloom * 0.65))
+        nt.links.new(current_socket, glare.inputs["Image"])
+        current_socket = glare.outputs["Image"]
+
+    dispersion = float(cfg.get("dispersion") or 0.0)
+    if dispersion > 0.0:
+        lens = nt.nodes.new("CompositorNodeLensdist")
+        set_prop_or_socket(lens, "use_fit", "Fit", True)
+        set_prop_or_socket(lens, None, "Dispersion", dispersion)
+        nt.links.new(current_socket, lens.inputs["Image"])
+        current_socket = lens.outputs["Image"]
+
+    vignette = float(cfg.get("vignette") or 0.0)
+    if vignette > 0.0:
+        mask = nt.nodes.new("CompositorNodeEllipseMask")
+        if hasattr(mask, "inputs") and "Size" in mask.inputs:
+            mask.inputs["Size"].default_value = (0.92, 0.92)
+        else:
+            mask.width = 0.92
+            mask.height = 0.92
+
+        blur = nt.nodes.new("CompositorNodeBlur")
+        if hasattr(blur, "use_relative"):
+            blur.use_relative = True
+            blur.factor_x = 22.0
+            blur.factor_y = 22.0
+        elif hasattr(blur, "inputs") and "Size" in blur.inputs:
+            blur.inputs["Size"].default_value = (float(cfg["width"]) * 0.22, float(cfg["height"]) * 0.22)
+
+        nt.links.new(mask.outputs["Mask"], blur.inputs["Image"])
+        vig_strength = max(0.0, min(1.0, vignette))
+        if is_blender_5:
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = vig_strength
+            rgba_a = next(s for s in mix.inputs if s.name == "A" and getattr(s, "type", "") == "RGBA")
+            rgba_b = next(s for s in mix.inputs if s.name == "B" and getattr(s, "type", "") == "RGBA")
+            rgba_out = next(s for s in mix.outputs if s.name == "Result" and getattr(s, "type", "") == "RGBA")
+            nt.links.new(current_socket, rgba_a)
+            nt.links.new(blur.outputs["Image"], rgba_b)
+            current_socket = rgba_out
+        else:
+            mix = nt.nodes.new("CompositorNodeMixRGB")
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Fac"].default_value = vig_strength
+            nt.links.new(current_socket, mix.inputs[1])
+            nt.links.new(blur.outputs["Image"], mix.inputs[2])
+            current_socket = mix.outputs["Image"]
+
+    nt.links.new(current_socket, out_node.inputs[0])
+    # Minimal camera so Blender's animation loop always executes compositor output cleanly.
+    cam_data = bpy.data.cameras.new("CompCamera")
+    cam_obj = bpy.data.objects.new("CompCamera", cam_data)
+    scene.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+    return scene
+
+
+def main():
+    cfg = parse_config()
+    mode = cfg["mode"]
+    scene = bpy.context.scene
+
+    if mode == "preset":
+        preset = cfg.get("preset")
+        if preset == "title-3d":
+            scene = build_title_3d(scene, cfg)
+            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"))
+        elif preset == "device-stage":
+            scene = build_device_stage(scene, cfg)
+            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"))
+        elif preset == "filmic-grade":
+            scene = build_filmic_grade(scene, cfg)
+            set_render_engine(scene, "cycles", 1, "cpu", force_cycles_cpu=True)
+        else:
+            raise RuntimeError(f"Unknown preset: {preset}")
+        set_color_management(scene, cfg.get("look") or "agx")
+    elif mode == "blend":
+        if cfg["engine"] != "auto":
+            set_render_engine(scene, cfg["engine"], cfg.get("samples"), cfg.get("device"))
+        elif cfg.get("samples") is not None or cfg.get("device") is not None:
+            apply_samples_and_device(scene, cfg.get("samples"), cfg.get("device"))
+        if cfg.get("look"):
+            set_color_management(scene, cfg["look"])
+    else:
+        raise RuntimeError(f"Unsupported driver mode: {mode}")
+
+    configure_output(scene, cfg)
+    bpy.ops.render.render(animation=True)
+
+
+if __name__ == "__main__":
+    main()
+`;

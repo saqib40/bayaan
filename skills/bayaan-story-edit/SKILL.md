@@ -100,6 +100,13 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
    or DaVinci Resolve / Kdenlive `.otio`/`.kdenlive` exports, pass `--fg-out out/speaker-fg.mov` to
    `bayaan cutout` and reference that alpha `.mov` directly). Hand off to DaVinci Resolve or Kdenlive anytime
    with `bayaan export otio --out out/timeline.otio` or `bayaan export mlt --out out/project.kdenlive`.
+   When Blender 4.2+/5.x is installed (`bayaan doctor --json` or `bayaan vfx presets --json` shows
+   `blender.found: true`, or set `BAYAAN_BLENDER`), render genuine 3D hero shots or transparent 3D overlays
+   synced to your timeline with
+   `bayaan vfx render --preset title-3d --scene-id scene01 --transparent --out out/title3d.mov`
+   (or `--preset device-stage --texture media/screen.png`, or 32-bit AgX bloom/dispersion via
+   `--preset filmic-grade --input out/video.mp4 --out out/filmic.mp4` — note `--transparent` requires
+   `.mov` or `.webm` and is not supported with `filmic-grade`) and layer them directly in `.bayaan/edit.json`.
 3. Render your edit (and remux/verify AAC loudness with `bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`
    when delivering final audio). If the render has burned-in captions, verify caption sync post-render with
    `bayaan audit --check-captions out/master.mp4 --json`.

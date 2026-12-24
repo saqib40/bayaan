@@ -38,6 +38,7 @@ describe('bayaan doctor (built CLI)', () => {
     expect(report.filters.optional.scale2ref).toBe(true);
     expect(report.engines?.melt.found).toBe(false);
     expect(report.engines?.kdenlive.found).toBe(false);
+    expect(report.engines?.blender).toBeDefined();
     expect(report.matting).toBeDefined();
     expect(result.stderr).toContain('warning: using bundled ffmpeg');
   });

@@ -87,6 +87,7 @@
     "                                 FFmpeg or MLT (melt)",
     "  export                         Export .bayaan/edit.json to open NLE formats (OpenTimelineIO .otio, MLT/Kdenlive",
     "                                 .mlt/.kdenlive)",
+    "  vfx                            Tier 3 Blender 4.x/5.x headless hero shots, 3D overlays and 32-bit filmic compositor",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
     "  audit [options] [dir]          Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
@@ -402,6 +403,32 @@
                 "additionalProperties": false
               },
               "kdenlive": {
+                "type": "object",
+                "properties": {
+                  "found": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "found",
+                  "path",
+                  "version"
+                ],
+                "additionalProperties": false
+              },
+              "blender": {
                 "type": "object",
                 "properties": {
                   "found": {
@@ -6084,6 +6111,573 @@
           "duration",
           "fps",
           "format"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "vfx presets",
+      "description": "List built-in Blender VFX presets and report local Blender availability",
+      "arguments": [],
+      "options": [],
+      "help": [
+        "Usage: bayaan vfx presets [options]",
+        "",
+        "List built-in Blender VFX presets and report local Blender availability",
+        "",
+        "Options:",
+        "  -h, --help  display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "blender": {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "found",
+              "path",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "title-3d",
+                    "device-stage",
+                    "filmic-grade"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "supportsTransparent": {
+                  "type": "boolean"
+                },
+                "requiresInput": {
+                  "type": "boolean"
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "description",
+                "supportsTransparent",
+                "requiresInput",
+                "parameters"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "blender",
+          "presets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "vfx render",
+      "description": "Render a Blender preset, .blend scene, or Python script headlessly into BT.709 MP4 or transparent alpha overlay",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output .mp4, .mov, or .webm path inside the project"
+        },
+        {
+          "flags": "--preset <name>",
+          "long": "--preset",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "built-in preset: title-3d, device-stage, or filmic-grade"
+        },
+        {
+          "flags": "--blend <file>",
+          "long": "--blend",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "existing local .blend scene file to render headlessly"
+        },
+        {
+          "flags": "--script <file>",
+          "long": "--script",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project-local Blender Python (.py) script receiving --bayaan-config <json>"
+        },
+        {
+          "flags": "--transparent",
+          "long": "--transparent",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)"
+        },
+        {
+          "flags": "--width <px>",
+          "long": "--width",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output width in even pixels (64-7680; default: 1920 or --input width)"
+        },
+        {
+          "flags": "--height <px>",
+          "long": "--height",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output height in even pixels (64-4320; default: 1080 or --input height)"
+        },
+        {
+          "flags": "--fps <fps>",
+          "long": "--fps",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "frame rate (1-120; default: 30, --scene-id fps, or --input fps)"
+        },
+        {
+          "flags": "--duration <seconds>",
+          "long": "--duration",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "duration in seconds (>0 to 120; default: 4, --scene-id, or --input duration)"
+        },
+        {
+          "flags": "--scene-id <id>",
+          "long": "--scene-id",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "inherit fps and duration from a scene ID in src/timeline.ts"
+        },
+        {
+          "flags": "--from-frame <frame>",
+          "long": "--from-frame",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "explicit start frame (1-1000000)"
+        },
+        {
+          "flags": "--to-frame <frame>",
+          "long": "--to-frame",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)"
+        },
+        {
+          "flags": "--engine <name>",
+          "long": "--engine",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "auto",
+          "choices": null,
+          "description": "Blender render engine: auto, eevee, or cycles"
+        },
+        {
+          "flags": "--samples <count>",
+          "long": "--samples",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)"
+        },
+        {
+          "flags": "--device <name>",
+          "long": "--device",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless set)"
+        },
+        {
+          "flags": "--look <name>",
+          "long": "--look",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "color management view transform: agx, filmic, or standard (preset default: agx, omitted in --blend mode unless set)"
+        },
+        {
+          "flags": "--text <label>",
+          "long": "--text",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "BAYAAN",
+          "choices": null,
+          "description": "3D title text for --preset title-3d"
+        },
+        {
+          "flags": "--accent <hex>",
+          "long": "--accent",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "#38BDF8",
+          "choices": null,
+          "description": "accent hex color (#RRGGBB) for 3D presets"
+        },
+        {
+          "flags": "--bg <hex>",
+          "long": "--bg",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "#090D16",
+          "choices": null,
+          "description": "background hex color (#RRGGBB) when opaque"
+        },
+        {
+          "flags": "--texture <file>",
+          "long": "--texture",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "local image/video texture for --preset device-stage screen"
+        },
+        {
+          "flags": "--input <file>",
+          "long": "--input",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "input local video file (required for --preset filmic-grade)"
+        },
+        {
+          "flags": "--bloom <amount>",
+          "long": "--bloom",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.35",
+          "choices": null,
+          "description": "optical Fog Glow bloom strength (0 to 1) for filmic-grade"
+        },
+        {
+          "flags": "--dispersion <amount>",
+          "long": "--dispersion",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.004",
+          "choices": null,
+          "description": "subtle lens chromatic dispersion (0 to 0.05) for filmic-grade"
+        },
+        {
+          "flags": "--vignette <amount>",
+          "long": "--vignette",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.2",
+          "choices": null,
+          "description": "optical compositor vignette strength (0 to 1) for filmic-grade"
+        },
+        {
+          "flags": "--crf <value>",
+          "long": "--crf",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "18",
+          "choices": null,
+          "description": "H.264/VP9 CRF quality from 0 to 51 (lower is higher quality)"
+        },
+        {
+          "flags": "--timeout <seconds>",
+          "long": "--timeout",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Blender render timeout in seconds (10-86400; default: 3600 or BAYAAN_BLENDER_TIMEOUT_MS)"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan vfx render [options]",
+        "",
+        "Render a Blender preset, .blend scene, or Python script headlessly into BT.709 MP4 or transparent alpha overlay",
+        "",
+        "Options:",
+        "  --out <file>           output .mp4, .mov, or .webm path inside the project",
+        "  --preset <name>        built-in preset: title-3d, device-stage, or filmic-grade",
+        "  --blend <file>         existing local .blend scene file to render headlessly",
+        "  --script <file>        project-local Blender Python (.py) script receiving --bayaan-config <json>",
+        "  --transparent          render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)",
+        "  --width <px>           output width in even pixels (64-7680; default: 1920 or --input width)",
+        "  --height <px>          output height in even pixels (64-4320; default: 1080 or --input height)",
+        "  --fps <fps>            frame rate (1-120; default: 30, --scene-id fps, or --input fps)",
+        "  --duration <seconds>   duration in seconds (>0 to 120; default: 4, --scene-id, or --input duration)",
+        "  --scene-id <id>        inherit fps and duration from a scene ID in src/timeline.ts",
+        "  --from-frame <frame>   explicit start frame (1-1000000)",
+        "  --to-frame <frame>     explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)",
+        "  --engine <name>        Blender render engine: auto, eevee, or cycles (default: \"auto\")",
+        "  --samples <count>      render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)",
+        "  --device <name>        Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless",
+        "                         set)",
+        "  --look <name>          color management view transform: agx, filmic, or standard (preset default: agx, omitted in",
+        "                         --blend mode unless set)",
+        "  --text <label>         3D title text for --preset title-3d (default: \"BAYAAN\")",
+        "  --accent <hex>         accent hex color (#RRGGBB) for 3D presets (default: \"#38BDF8\")",
+        "  --bg <hex>             background hex color (#RRGGBB) when opaque (default: \"#090D16\")",
+        "  --texture <file>       local image/video texture for --preset device-stage screen",
+        "  --input <file>         input local video file (required for --preset filmic-grade)",
+        "  --bloom <amount>       optical Fog Glow bloom strength (0 to 1) for filmic-grade (default: \"0.35\")",
+        "  --dispersion <amount>  subtle lens chromatic dispersion (0 to 0.05) for filmic-grade (default: \"0.004\")",
+        "  --vignette <amount>    optical compositor vignette strength (0 to 1) for filmic-grade (default: \"0.2\")",
+        "  --crf <value>          H.264/VP9 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
+        "  --timeout <seconds>    Blender render timeout in seconds (10-86400; default: 3600 or BAYAAN_BLENDER_TIMEOUT_MS)",
+        "  --project <dir>        project directory (default: current directory)",
+        "  -h, --help             display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "preset",
+              "blend",
+              "script"
+            ]
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "title-3d",
+                  "device-stage",
+                  "filmic-grade"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blenderVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "eevee",
+              "cycles"
+            ]
+          },
+          "out": {
+            "type": "string"
+          },
+          "transparent": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fps": {
+            "type": "number"
+          },
+          "frames": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "duration": {
+            "type": "number"
+          },
+          "hasAudio": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "preset",
+          "blenderVersion",
+          "engine",
+          "out",
+          "transparent",
+          "width",
+          "height",
+          "fps",
+          "frames",
+          "duration",
+          "hasAudio",
+          "warnings"
         ],
         "additionalProperties": false
       }
