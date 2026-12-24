@@ -61,14 +61,68 @@ async function sha256(projectDir: string, file: string): Promise<string> {
   return hash.digest('hex');
 }
 
+const MANUAL_ENTRY_HINT =
+  'Expected { "tracks": [{ "file", "sha256" (64 lowercase hex), "title", "artist", "sourceUrl" (http/https), "license", "creditLine" }] }.';
+
+function formatZodIssue(issue: z.ZodIssue, prefix: string): string {
+  const pathStr = issue.path.length > 0 ? `${prefix}.${issue.path.join('.')}` : prefix;
+  return `${pathStr}: ${issue.message}`;
+}
+
+function describeManifestError(raw: unknown, error: z.ZodError): string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return 'root value must be a JSON object with a "tracks" array.';
+  }
+  const obj = raw as Record<string, unknown>;
+  const extraTop = Object.keys(obj).filter((k) => k !== 'tracks');
+  if (extraTop.length > 0) {
+    return `unrecognized top-level key(s): ${extraTop.join(', ')}.`;
+  }
+  if (!Array.isArray(obj.tracks)) {
+    return '"tracks" must be an array.';
+  }
+  const seenFiles = new Set<string>();
+  const manualSchema = identity.extend(licenseSchema.shape);
+  const generatedLicensed = generated.extend(licenseSchema.shape);
+  for (let i = 0; i < obj.tracks.length; i++) {
+    const entry = obj.tracks[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return `tracks[${i}]: expected an object.`;
+    }
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.file === 'string') {
+      if (seenFiles.has(rec.file)) return `tracks[${i}].file: duplicate file entry "${rec.file}".`;
+      seenFiles.add(rec.file);
+    }
+    const isGenerated = rec.file === BED && 'source' in rec;
+    const hasAnyLicenseKey = Object.keys(licenseSchema.shape).some((k) => k in rec);
+    const schema = isGenerated ? (hasAnyLicenseKey ? generatedLicensed : generated) : manualSchema;
+    const parsed = schema.safeParse(entry);
+    if (!parsed.success && parsed.error.issues[0]) {
+      return `${formatZodIssue(parsed.error.issues[0], `tracks[${i}]`)}.`;
+    }
+  }
+  const first = error.issues[0];
+  return first ? `${formatZodIssue(first, 'manifest')}.` : 'invalid manifest structure.';
+}
+
 async function readTracks(projectDir: string): Promise<Track[]> {
+  let raw: unknown;
   try {
     const json = await readFile(projectFile(projectDir, MANIFEST), 'utf8');
-    return manifestSchema.parse(JSON.parse(json)).tracks;
+    raw = JSON.parse(json);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new BayaanError(`Cannot read ${MANIFEST}; check paths, unique files, hashes and license fields.`, undefined, { cause: error });
+    if (error instanceof BayaanError) throw error;
+    const detail = error instanceof SyntaxError ? `invalid JSON (${error.message}).` : (error as Error).message;
+    throw new BayaanError(`Cannot read ${MANIFEST}: ${detail} ${MANUAL_ENTRY_HINT}`, undefined, { cause: error });
   }
+  const parsed = manifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    const detail = describeManifestError(raw, parsed.error);
+    throw new BayaanError(`Cannot read ${MANIFEST}: ${detail} ${MANUAL_ENTRY_HINT}`, undefined, { cause: parsed.error });
+  }
+  return parsed.data.tracks;
 }
 
 async function hashesMatch(projectDir: string, track: Track, file = track.file): Promise<boolean> {

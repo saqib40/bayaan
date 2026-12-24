@@ -140,13 +140,16 @@ export function createProgram(): Command {
   program.command('music').description('Discover music metadata online (explicit opt-in)')
     .command('search')
     .description('Send a query to Openverse for CC0 and CC BY music metadata; verify licenses before use')
-    .argument('<query>', 'search terms')
+    .argument('<query>', '1-2 search keywords work best on Openverse (e.g. "cinematic", "dark piano")')
     .option('--limit <count>', 'maximum results (1–20)', '10')
     .action(async (query: string, options: { limit: string }, command: Command) => {
       const output = outputFor(command);
       const result = await searchMusic(query, Number(options.limit));
       output.result(result);
       output.info(`${result.results.length} Openverse results. Verify rights and attribution at the source.`);
+      if (result.results.length === 0) {
+        output.info('  tip  Openverse matches all words strictly; try 1-2 broader keywords (e.g. "cinematic", "suspense", "dark piano").');
+      }
       for (const item of result.results) {
         output.info(flattenText(`  ${item.title} — ${item.creator ?? 'unknown'} · ${item.license} · ${item.landingUrl}`));
       }
@@ -203,7 +206,7 @@ export function createProgram(): Command {
     .description('Analyze a reference video into .bayaan/reference/<name>/ (frames, scenes, beats, palette)')
     .argument('<video>', 'path to the reference video')
     .option('--fps <fps>', 'frames per second to extract', '4')
-    .option('--name <name>', 'reference name (default: slug of the file name)')
+    .option('--name <name>', 'reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file name)')
     .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
     .option('--with-transcript', 'transcribe audio into .bayaan/reference/<name>/transcript.json when STT is configured')
     .action(async (video: string, options: { fps: string; name?: string; sceneThreshold: string; withTranscript?: boolean }, command: Command) => {
@@ -237,7 +240,7 @@ export function createProgram(): Command {
     .command('compare')
     .description('Aggregate pacing, cuts, BPM, silences and palette across analyzed references')
     .argument('[refs...]', 'reference names to compare (default: all under .bayaan/reference/)')
-    .action(async (refs: string[], command: Command) => {
+    .action(async (refs: string[], _options: unknown, command: Command) => {
       process.exitCode = await runCompare(refs, outputFor(command));
     });
 
@@ -287,7 +290,7 @@ export function createProgram(): Command {
     .description('Analyze a reference video, scaffold a Remotion project and install agent skills in one step')
     .argument('<video>', 'path to the local reference video')
     .argument('[dir]', 'project directory (default: ./<reference-name>)')
-    .option('--name <name>', 'reference name (default: slug of the file name)')
+    .option('--name <name>', 'reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file name)')
     .option('--fps <fps>', 'frames per second to extract', '4')
     .option('--scene-threshold <score>', 'scene-change score (0-1) above which a cut is detected', '0.3')
     .option('--srt <file>', 'optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames')

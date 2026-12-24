@@ -136,11 +136,50 @@ describe('music attribution and audit', () => {
     expect(licenseSchema.safeParse({ ...license, artist: '  ' }).success).toBe(false);
     expect(licenseSchema.safeParse({ ...license, sourceUrl: 'file:///private' }).success).toBe(false);
     put(manifest, '{bad');
-    await expect(recordMusicLicense(project, original, license)).rejects.toThrow(/audio-licenses/);
+    await expect(recordMusicLicense(project, original, license)).rejects.toThrow(/audio-licenses.*invalid JSON/i);
     expect(read(manifest)).toBe('{bad');
     const result = await audit(bedTag);
     expect(result.ok).toBe(true);
     expect(result.findings[0]?.message).toContain(manifest);
+    expect(result.findings[0]?.message).toContain('"creditLine"');
+  });
+
+  it('reports specific field mismatches and expected schema hints for manual manifests (#32)', async () => {
+    const file = 'public/audio/theme.mp3';
+    put(file, 'theme');
+    const tag = '<Audio src={staticFile("audio/theme.mp3")} />';
+
+    // Missing creditLine
+    put(manifest, JSON.stringify({
+      tracks: [{ file, sha256: sha('theme'), title: 'T', artist: 'A', sourceUrl: 'https://example.org', license: 'CC-BY' }],
+    }));
+    const missingField = await audit(tag);
+    expect(missingField.findings[0]?.message).toContain('tracks[0].creditLine');
+    expect(missingField.findings[0]?.message).toContain('Expected { "tracks"');
+
+    // Invalid sha256 (uppercase / wrong length)
+    put(manifest, JSON.stringify({
+      tracks: [{ ...license, file, sha256: 'NOT_A_HASH' }],
+    }));
+    const badHash = await audit(tag);
+    expect(badHash.findings[0]?.message).toContain('tracks[0].sha256');
+
+    // Unrecognized key
+    put(manifest, JSON.stringify({
+      tracks: [{ ...license, file, sha256: sha('theme'), extraKey: true }],
+    }));
+    const extraKey = await audit(tag);
+    expect(extraKey.findings[0]?.message).toContain('extraKey');
+
+    // Duplicate file entries
+    put(manifest, JSON.stringify({
+      tracks: [
+        { ...license, file, sha256: sha('theme') },
+        { ...license, file, sha256: sha('theme') },
+      ],
+    }));
+    const dup = await audit(tag);
+    expect(dup.findings[0]?.message).toContain('duplicate file entry');
   });
 
   it('rejects traversal and symlinks on inputs and outputs', async () => {
