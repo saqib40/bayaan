@@ -1616,7 +1616,7 @@
       "arguments": [
         {
           "name": "query",
-          "description": "search terms",
+          "description": "1-2 search keywords work best on Openverse (e.g. \"cinematic\", \"dark piano\")",
           "required": true,
           "variadic": false,
           "default": null,
@@ -1643,7 +1643,7 @@
         "Send a query to Openverse for CC0 and CC BY music metadata; verify licenses before use",
         "",
         "Arguments:",
-        "  query            search terms",
+        "  query            1-2 search keywords work best on Openverse (e.g. \"cinematic\", \"dark piano\")",
         "",
         "Options:",
         "  --limit <count>  maximum results (1–20) (default: \"10\")",
@@ -2507,7 +2507,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "reference name (default: slug of the file name)"
+          "description": "reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file name)"
         },
         {
           "flags": "--scene-threshold <score>",
@@ -2544,7 +2544,8 @@
         "",
         "Options:",
         "  --fps <fps>                frames per second to extract (default: \"4\")",
-        "  --name <name>              reference name (default: slug of the file name)",
+        "  --name <name>              reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file",
+        "                             name)",
         "  --scene-threshold <score>  scene-change score (0-1) above which a cut is detected (default: \"0.3\")",
         "  --with-transcript          transcribe audio into .bayaan/reference/<name>/transcript.json when STT is configured",
         "  -h, --help                 display help for command"
@@ -3921,7 +3922,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "reference name (default: slug of the file name)"
+          "description": "reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file name)"
         },
         {
           "flags": "--fps <fps>",
@@ -4018,7 +4019,8 @@
         "  dir                        project directory (default: ./<reference-name>)",
         "",
         "Options:",
-        "  --name <name>              reference name (default: slug of the file name)",
+        "  --name <name>              reference name, slugified to lowercase letters/digits/hyphens (default: slug of the file",
+        "                             name)",
         "  --fps <fps>                frames per second to extract (default: \"4\")",
         "  --scene-threshold <score>  scene-change score (0-1) above which a cut is detected (default: \"0.3\")",
         "  --srt <file>               optional SRT/VTT subtitle file to generate src/lyrics.ts with cue and pause frames",

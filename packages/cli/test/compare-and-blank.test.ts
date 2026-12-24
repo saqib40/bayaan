@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli.js';
 import {
   compareReferences,
   exec,
@@ -106,6 +107,41 @@ describe('bayaan compare and new --blank / --no-ref-audio (#18)', () => {
     expect(withSpeech.references[0]).toMatchObject({ firstSpeechAt: 0.5, hookWps15: 1, hookWps30: 0.5 });
     expect(withSpeech.markdown).toContain('Speech (15s/30s WPS, 1st)');
     expect(withSpeech.markdown).toContain('1.00/0.50 (0.5s)');
+
+    // CLI smoke test (#32): invokes Commander's compare action with and without ref arguments.
+    const prevCwd = process.cwd();
+    const prevExitCode = process.exitCode;
+    const chunks: string[] = [];
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      process.chdir(ws);
+
+      chunks.length = 0;
+      process.exitCode = undefined;
+      expect(await main(['node', 'bayaan', 'compare', '--json'])).toBe(0);
+      const cliAll = JSON.parse(chunks.join('')) as { ok: boolean; count: number; references: { name: string }[] };
+      expect(cliAll.ok).toBe(true);
+      expect(cliAll.count).toBe(2);
+
+      chunks.length = 0;
+      process.exitCode = undefined;
+      expect(await main(['node', 'bayaan', 'compare', 'ref_a', 'ref-b', '--json'])).toBe(0);
+      const cliNamed = JSON.parse(chunks.join('')) as { ok: boolean; count: number; references: { name: string }[] };
+      expect(cliNamed.ok).toBe(true);
+      expect(cliNamed.references.map((r) => r.name)).toEqual(['ref-a', 'ref-b']);
+
+      chunks.length = 0;
+      process.exitCode = undefined;
+      expect(await main(['node', 'bayaan', 'compare'])).toBe(0);
+      expect(chunks.join('')).toContain('| ref-a |');
+    } finally {
+      writeSpy.mockRestore();
+      process.chdir(prevCwd);
+      process.exitCode = prevExitCode;
+    }
   });
 
   it('scaffolds a clean --blank project without reference media', async () => {

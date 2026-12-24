@@ -226,6 +226,9 @@ export async function runAnalyze(
   const { meta, counts, files } = result;
   output.result(result);
   output.info(`Analyzed ${path.basename(result.video)} → ${result.directory}/`);
+  if (options.name !== undefined && options.name !== result.name) {
+    output.info(`  name     "${options.name}" → "${result.name}" (slugified for .bayaan/reference/)`);
+  }
   output.info(
     `  meta     ${meta.duration}s · ${meta.fps} fps · ${meta.width}x${meta.height} · ` +
       `${meta.audioStreams} audio stream${meta.audioStreams === 1 ? '' : 's'}`,
