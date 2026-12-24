@@ -73,10 +73,12 @@ describe('bayaan grade — LUT validation, filter graph, and real FFmpeg render'
     if (mkClip.exitCode !== 0) throw new Error(mkClip.stderr);
 
     // Odd-dimension clip with PCM audio in MKV container to exercise even-padding + audio transcode warning.
+    // Generate 162x92 and crop in RGB so older bundled FFmpeg builds (whose lavfi color truncates odd yuv420p sizes) emit true 161x91.
     const mkOdd = await exec(ffmpeg, [
       '-v', 'error', '-y',
-      '-f', 'lavfi', '-i', 'color=c=0x33AA66:s=161x91:r=24:d=0.5',
+      '-f', 'lavfi', '-i', 'color=c=0x33AA66:s=162x92:r=24:d=0.5',
       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=0.5',
+      '-vf', 'format=rgb24,crop=161:91:0:0',
       '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-c:a', 'pcm_s16le',
       path.join(root, 'odd.mkv'),
     ]);
