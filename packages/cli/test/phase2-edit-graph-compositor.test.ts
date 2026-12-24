@@ -457,7 +457,7 @@ export const scenes = [
       {
         cwd: root,
         remotion: {
-          fileExists: (p) => p.includes('@remotion/cli'),
+          fileExists: (p) => p.replace(/\\/g, '/').includes('@remotion/cli'),
           readFile: () => JSON.stringify({ version: '4.0.0', bin: { remotion: 'remotion-cli.js' } }),
         },
         exec: async (bin, args, opts) => {
@@ -485,7 +485,7 @@ export const scenes = [
         {
           cwd: root,
           remotion: {
-            fileExists: (p) => p.includes('@remotion/cli'),
+            fileExists: (p) => p.replace(/\\/g, '/').includes('@remotion/cli'),
             readFile: () => JSON.stringify({ version: '4.0.0', bin: { remotion: 'remotion-cli.js' } }),
           },
           exec: async (bin, args, opts) => {
@@ -510,7 +510,7 @@ export const scenes = [
     const mockRemotion = {
       cwd: root,
       remotion: {
-        fileExists: (p: string) => p.includes('@remotion/cli'),
+        fileExists: (p: string) => p.replace(/\\/g, '/').includes('@remotion/cli'),
         readFile: () => JSON.stringify({ version: '4.0.0', bin: { remotion: 'remotion-cli.js' } }),
       },
       exec: async () => ({ exitCode: 0, stdout: 'OverlayHUD    24    160x90    48 (2.00s)\n', stderr: '' }),
