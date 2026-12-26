@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -51,6 +51,27 @@ export interface CutoutDeps {
   mattingDetect: Partial<MattingDetectDeps>;
 }
 
+export const cutoutSubjectBboxSchema = z.object({
+  /** Normalized [0..1] left edge of foreground subject. */
+  x: z.number().min(0).max(1),
+  /** Normalized [0..1] top edge (head/crown) of foreground subject. */
+  y: z.number().min(0).max(1),
+  /** Normalized [0..1] width of foreground subject. */
+  width: z.number().min(0).max(1),
+  /** Normalized [0..1] height of foreground subject. */
+  height: z.number().min(0).max(1),
+  /** Fraction [0..1] of frame pixels classified as foreground (luma >= 128). */
+  coverage: z.number().min(0).max(1),
+  /** Alias for `y` — normalized top edge of subject head/crown. */
+  headTopY: z.number().min(0).max(1),
+  /** Recommended output pixel Y for behind-subject 2D/overlay typography. */
+  suggestedTextY: z.number().int().min(0),
+  /** Recommended `--y-offset` for `bayaan vfx render --preset title-3d` behind-subject placement. */
+  suggestedBlenderYOffset: z.number().min(-2).max(2),
+});
+
+export type CutoutSubjectBbox = z.infer<typeof cutoutSubjectBboxSchema>;
+
 export const cutoutResultSchema = z.object({
   ok: z.literal(true),
   backend: z.enum(['chroma', 'luma', 'rvm', 'custom']),
@@ -62,10 +83,63 @@ export const cutoutResultSchema = z.object({
   fps: z.number(),
   duration: z.number(),
   range: z.literal('full'),
+  subjectBbox: cutoutSubjectBboxSchema.nullable().optional(),
   warnings: z.array(z.string()),
 });
 
 export type CutoutResult = z.infer<typeof cutoutResultSchema>;
+
+/** Computes normalized foreground subject bounds and behind-subject typography hints from a grayscale matte frame. */
+export function computeSubjectBboxFromGrayFrame(
+  bytes: Uint8Array,
+  sampleWidth: number,
+  sampleHeight: number,
+  outputHeight: number,
+  threshold = 128,
+): CutoutSubjectBbox | null {
+  const total = sampleWidth * sampleHeight;
+  if (total <= 0 || bytes.length < total) return null;
+  let minX = sampleWidth;
+  let minY = sampleHeight;
+  let maxX = -1;
+  let maxY = -1;
+  let fgCount = 0;
+
+  for (let py = 0; py < sampleHeight; py++) {
+    const rowOff = py * sampleWidth;
+    for (let px = 0; px < sampleWidth; px++) {
+      if (bytes[rowOff + px]! >= threshold) {
+        fgCount++;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+    }
+  }
+  if (fgCount === 0 || maxX < minX || maxY < minY) return null;
+
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  const x = r4(minX / sampleWidth);
+  const y = r4(minY / sampleHeight);
+  const width = r4((maxX - minX + 1) / sampleWidth);
+  const height = r4((maxY - minY + 1) / sampleHeight);
+  const coverage = r4(fgCount / total);
+  const targetNormY = Math.max(0.08, Math.min(0.42, y + height * 0.16));
+  const suggestedTextY = Math.max(0, Math.round(outputHeight * targetNormY));
+  const suggestedBlenderYOffset = Math.round(Math.max(-1.5, Math.min(1.5, (0.5 - targetNormY) * 1.8)) * 100) / 100;
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    coverage,
+    headTopY: y,
+    suggestedTextY,
+    suggestedBlenderYOffset,
+  };
+}
 
 const COLOR_PRESETS: Record<string, string> = {
   green: '0x00FF00',
@@ -633,6 +707,36 @@ export async function generateCutout(
 
     const matteInfo = await probeMedia(tools, stagedOut);
 
+    // Best-effort subject bounding-box telemetry from the midpoint matte frame (takes ~20ms).
+    let subjectBbox: CutoutSubjectBbox | null = null;
+    try {
+      const sampleW = 160;
+      const sampleH = 90;
+      const samplePath = path.join(tempDir, 'matte-sample.gray');
+      const midS = matteInfo.duration > 0.1 ? roundSeconds(matteInfo.duration * 0.5, 3) : 0;
+      const sampleArgs = [
+        ...(midS > 0 ? ['-ss', String(midS)] : []),
+        '-i',
+        stagedOut,
+        '-frames:v',
+        '1',
+        '-vf',
+        `scale=${sampleW}:${sampleH}:flags=area,scale=out_range=pc,format=gray`,
+        '-f',
+        'rawvideo',
+        samplePath,
+      ];
+      const sampleRes = await deps.exec(tools.ffmpeg, ['-v', 'error', '-nostdin', '-y', ...sampleArgs]);
+      if (sampleRes.exitCode === 0) {
+        const buf = await readFile(samplePath).catch(() => null);
+        if (buf && buf.length >= sampleW * sampleH) {
+          subjectBbox = computeSubjectBboxFromGrayFrame(buf, sampleW, sampleH, matteInfo.height);
+        }
+      }
+    } catch {
+      subjectBbox = null;
+    }
+
     if (fgOutPath && stagedFg) {
       const despillStep = despill !== 'none' ? `,despill=${despill}` : '';
       const evenPad = fgOutExt === '.webm' ? ',pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:0x00000000' : '';
@@ -689,6 +793,7 @@ export async function generateCutout(
       fps: matteInfo.fps,
       duration: matteInfo.duration,
       range: 'full',
+      subjectBbox,
       warnings,
     });
   } catch (error) {

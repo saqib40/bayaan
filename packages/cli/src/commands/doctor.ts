@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
 import { checkRemotionVersions, versionMismatchSchema } from '../audit/remotion-versions.js';
+import { detectBrowser, browserReportSchema, type BrowserDetectDeps } from '../engines/browser.js';
 import { detectEngines, enginesReportSchema, type EngineDetectDeps } from '../engines/detect.js';
 import { detectMattingCapabilities, mattingReportSchema, type MattingDetectDeps } from '../matting/rvm.js';
 import { inspectSttReadiness, sttReadinessSchema } from '../stt/env.js';
@@ -44,6 +45,7 @@ export const doctorReportSchema = z.object({
   stt: sttReadinessSchema.optional(),
   engines: enginesReportSchema.optional(),
   matting: mattingReportSchema.optional(),
+  browser: browserReportSchema.optional(),
 });
 
 export type DoctorReport = z.infer<typeof doctorReportSchema>;
@@ -55,6 +57,7 @@ export interface DoctorDeps {
   resolve: Partial<ResolveDeps>;
   engineDetect?: Partial<EngineDetectDeps>;
   mattingDetect?: Partial<MattingDetectDeps>;
+  browserDetect?: Partial<BrowserDetectDeps>;
 }
 
 async function inspectTool(tool: ToolName, deps: Partial<ResolveDeps>): Promise<ToolReport> {
@@ -101,11 +104,18 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
     ...(deps.resolve.env ? { env: deps.resolve.env } : {}),
     ...deps.mattingDetect,
   };
-  const [ffmpeg, ffprobe, engines, matting] = await Promise.all([
+  const browserDeps: Partial<BrowserDetectDeps> = {
+    cwd: deps.cwd,
+    ...(deps.resolve.exec ? { exec: deps.resolve.exec } : {}),
+    ...(deps.resolve.env ? { env: deps.resolve.env } : {}),
+    ...deps.browserDetect,
+  };
+  const [ffmpeg, ffprobe, engines, matting, browser] = await Promise.all([
     inspectTool('ffmpeg', deps.resolve),
     inspectTool('ffprobe', deps.resolve),
     detectEngines(engineDeps),
     detectMattingCapabilities(mattingDeps),
+    detectBrowser(browserDeps),
   ]);
 
   const available: Record<string, boolean> = ffmpeg.path
@@ -131,6 +141,7 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
     stt,
     engines,
     matting,
+    browser,
   });
 }
 
@@ -257,6 +268,17 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
         ? `[-- ] BAYAAN_RVM_MODEL invalid or not found (${report.matting.rvmModelPath}; must be an existing .onnx file)`
         : '[-- ] BAYAAN_RVM_MODEL unset (optional Tier 2 neural matting via Robust Video Matting ONNX)';
     output.info(rvmLine);
+  }
+  if (report.browser) {
+    const browserLine = report.browser.found
+      ? report.browser.missingLibs.length > 0
+        ? `[-- ] browser ${report.browser.executablePath} missing shared libraries: ${report.browser.missingLibs.join(', ')} ` +
+          '(set LD_LIBRARY_PATH or install system Chromium libraries via apt-get install / brew)'
+        : `[ok ] browser found (${report.browser.source}) ${report.browser.executablePath}`
+      : report.browser.error
+        ? `[-- ] ${report.browser.error}`
+        : '[-- ] browser not found (optional — Remotion downloads headless Chromium automatically, or set BAYAAN_BROWSER_EXECUTABLE)';
+    output.info(browserLine);
   }
   output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
   return exitCodeFor(report);

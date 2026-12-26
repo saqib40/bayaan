@@ -66,6 +66,15 @@ interface ClipFramePlan {
   transInDurF: number;
 }
 
+interface OverlayMatteFramePlan {
+  mattePid: string;
+  fgPlaylistId: string;
+  mattePlaylistId: string;
+  tractorId: string;
+  inF: number;
+  outF: number;
+}
+
 interface OverlayFramePlan {
   pid: string;
   overlay: ResolvedOverlay;
@@ -74,6 +83,7 @@ interface OverlayFramePlan {
   outF: number;
   startF: number;
   endF: number;
+  mattePlan?: OverlayMatteFramePlan;
 }
 
 /**
@@ -120,7 +130,8 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
   const clipPlans: ClipFramePlan[] = [];
   let cursorF = 0;
   edit.clips.forEach((clip, idx) => {
-    const inF = toFrames(clip.inS, edit.fps);
+    const speed = clip.speed ?? 1;
+    const inF = toFrames(clip.inS / speed, edit.fps);
     const durF = Math.max(1, toFrames(clip.durationS, edit.fps));
     const transInDurF = clip.transitionIn ? Math.max(1, toFrames(clip.transitionIn.durationS, edit.fps)) : 0;
     const startF = Math.max(0, cursorF - transInDurF);
@@ -137,11 +148,25 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
     const lanePlans: OverlayFramePlan[] = [];
     let laneCursor = 0;
     for (const overlay of lane) {
-      const pid = `overlay_${ovCounter++}`;
-      const inF = overlay.kind === 'image' ? 0 : toFrames(overlay.inS, edit.fps);
+      const ovIdx = ovCounter++;
+      const pid = `overlay_${ovIdx}`;
+      const ovSpeed = overlay.kind === 'image' ? 1 : (overlay.speed ?? 1);
+      const inF = overlay.kind === 'image' ? 0 : toFrames(overlay.inS / ovSpeed, edit.fps);
       const startF = Math.min(totalFrames - 1, Math.max(laneCursor, toFrames(overlay.atS, edit.fps)));
       const durF = Math.max(1, Math.min(totalFrames - startF, toFrames(overlay.durationS, edit.fps)));
       const endF = startF + durF - 1;
+      let mattePlan: OverlayMatteFramePlan | undefined;
+      if (overlay.matte) {
+        const matteInF = overlay.matte.kind === 'image' ? 0 : toFrames(overlay.matte.inS, edit.fps);
+        mattePlan = {
+          mattePid: `${pid}_matte`,
+          fgPlaylistId: `playlist_${pid}_fg`,
+          mattePlaylistId: `playlist_${pid}_matte`,
+          tractorId: `overlay_matte_tractor_${ovIdx}`,
+          inF: matteInF,
+          outF: matteInF + durF - 1,
+        };
+      }
       lanePlans.push({
         pid,
         overlay,
@@ -150,6 +175,7 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
         outF: inF + durF - 1,
         startF,
         endF,
+        ...(mattePlan ? { mattePlan } : {}),
       });
       laneCursor = endF + 1;
     }
@@ -172,9 +198,12 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
 
   // Declare base clip producers (omit in/out here so <entry in/out> never double-seeks in MLT 7).
   for (const plan of clipPlans) {
+    const speed = plan.clip.speed ?? 1;
+    const isTimewarp = Math.abs(speed - 1) > 1e-4;
+    const resPath = mediaPath(plan.clip.absSrc, plan.clip.src);
     lines.push(`  <producer id="clip_${plan.idx}">`);
-    lines.push(`    <property name="resource">${mediaPath(plan.clip.absSrc, plan.clip.src)}</property>`);
-    lines.push('    <property name="mlt_service">avformat</property>');
+    lines.push(`    <property name="resource">${isTimewarp ? `${speed}:${resPath}` : resPath}</property>`);
+    lines.push(`    <property name="mlt_service">${isTimewarp ? 'timewarp' : 'avformat'}</property>`);
     if (edit.audio || plan.clip.muted || plan.clip.volume === 0) {
       lines.push('    <property name="audio_index">-1</property>');
     } else if (Math.abs(plan.clip.volume - 1) > 0.001) {
@@ -185,17 +214,38 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
     lines.push('  </producer>');
   }
 
-  // Declare overlay producers.
+  // Declare overlay producers (and per-overlay luma matte producers when configured).
   for (const lane of overlayLanePlans) {
     for (const plan of lane) {
+      const ovSpeed = plan.overlay.kind === 'video' ? (plan.overlay.speed ?? 1) : 1;
+      const isTimewarp = Math.abs(ovSpeed - 1) > 1e-4;
+      const resPath = mediaPath(plan.overlay.absSrc, plan.overlay.src);
       lines.push(`  <producer id="${plan.pid}">`);
-      lines.push(`    <property name="resource">${mediaPath(plan.overlay.absSrc, plan.overlay.src)}</property>`);
-      lines.push(`    <property name="mlt_service">${plan.overlay.kind === 'image' ? 'qimage' : 'avformat'}</property>`);
+      lines.push(`    <property name="resource">${isTimewarp ? `${ovSpeed}:${resPath}` : resPath}</property>`);
+      lines.push(
+        `    <property name="mlt_service">${plan.overlay.kind === 'image' ? 'qimage' : isTimewarp ? 'timewarp' : 'avformat'}</property>`,
+      );
       lines.push('    <property name="audio_index">-1</property>');
       if (plan.overlay.kind === 'image') {
         lines.push(`    <property name="length">${plan.durF}</property>`);
       }
       lines.push('  </producer>');
+
+      if (plan.overlay.matte && plan.mattePlan) {
+        const matte = plan.overlay.matte;
+        const matteResPath = mediaPath(matte.absSrc, matte.src);
+        lines.push(`  <producer id="${plan.mattePlan.mattePid}">`);
+        lines.push(`    <property name="resource">${matteResPath}</property>`);
+        lines.push(`    <property name="mlt_service">${matte.kind === 'image' ? 'qimage' : 'avformat'}</property>`);
+        lines.push('    <property name="audio_index">-1</property>');
+        if (matte.kind === 'image') {
+          lines.push(`    <property name="length">${plan.durF}</property>`);
+        }
+        if (matte.invert) {
+          lines.push('    <filter mlt_service="invert"/>');
+        }
+        lines.push('  </producer>');
+      }
     }
   }
 
@@ -299,6 +349,29 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
     lines.push('  </tractor>');
   }
 
+  // Per-overlay luma matte sub-tractors: copy matte luma (b_track=1) into overlay alpha (a_track=0).
+  for (const lane of overlayLanePlans) {
+    for (const plan of lane) {
+      const mp = plan.mattePlan;
+      if (!mp) continue;
+      lines.push(`  <playlist id="${mp.fgPlaylistId}">`);
+      lines.push(`    <entry producer="${plan.pid}" in="${plan.inF}" out="${plan.outF}"/>`);
+      lines.push('  </playlist>');
+      lines.push(`  <playlist id="${mp.mattePlaylistId}">`);
+      lines.push(`    <entry producer="${mp.mattePid}" in="${mp.inF}" out="${mp.outF}"/>`);
+      lines.push('  </playlist>');
+      lines.push(`  <tractor id="${mp.tractorId}" in="0" out="${plan.durF - 1}">`);
+      lines.push(`    <track producer="${mp.fgPlaylistId}"/>`);
+      lines.push(`    <track producer="${mp.mattePlaylistId}"/>`);
+      lines.push(`    <transition in="0" out="${plan.durF - 1}">`);
+      lines.push('      <property name="a_track">0</property>');
+      lines.push('      <property name="b_track">1</property>');
+      lines.push('      <property name="mlt_service">matte</property>');
+      lines.push('    </transition>');
+      lines.push('  </tractor>');
+    }
+  }
+
   // Overlay playlists.
   overlayLanePlans.forEach((lane, laneIdx) => {
     lines.push(`  <playlist id="playlist_overlay_${laneIdx}">`);
@@ -307,7 +380,11 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
       if (plan.startF > laneCursor) {
         lines.push(`    <blank length="${plan.startF - laneCursor}"/>`);
       }
-      lines.push(`    <entry producer="${plan.pid}" in="${plan.inF}" out="${plan.outF}"/>`);
+      if (plan.mattePlan) {
+        lines.push(`    <entry producer="${plan.mattePlan.tractorId}" in="0" out="${plan.durF - 1}"/>`);
+      } else {
+        lines.push(`    <entry producer="${plan.pid}" in="${plan.inF}" out="${plan.outF}"/>`);
+      }
       laneCursor = plan.endF + 1;
     }
     lines.push('  </playlist>');
@@ -368,9 +445,31 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
       lines.push(`    <transition in="${plan.startF}" out="${plan.endF}">`);
       lines.push('      <property name="a_track">0</property>');
       lines.push(`      <property name="b_track">${track}</property>`);
-      lines.push('      <property name="mlt_service">qtblend</property>');
-      lines.push(`      <property name="rect">${rect}</property>`);
-      lines.push('      <property name="compositing">0</property>');
+      if (plan.mattePlan) {
+        // MLT's `matte` transition outputs yuv422 + alpha; `composite` consumes yuv422 + alpha natively
+        // (whereas `qtblend` requests rgba for non-identity rect/opacity/qimage, misinterpreting yuv422 bytes).
+        lines.push('      <property name="mlt_service">composite</property>');
+        lines.push('      <property name="progressive">1</property>');
+        lines.push(`      <property name="geometry">${rect}</property>`);
+        lines.push('      <property name="fill">1</property>');
+        if (ov.fit === 'cover') {
+          lines.push('      <property name="crop_to_fill">1</property>');
+          lines.push('      <property name="distort">0</property>');
+          lines.push('      <property name="halign">centre</property>');
+          lines.push('      <property name="valign">middle</property>');
+        } else if (ov.fit === 'contain') {
+          lines.push('      <property name="distort">0</property>');
+          lines.push('      <property name="halign">centre</property>');
+          lines.push('      <property name="valign">middle</property>');
+        } else {
+          const explicitBoth = ov.width !== undefined && ov.height !== undefined;
+          lines.push(`      <property name="distort">${explicitBoth ? 1 : 0}</property>`);
+        }
+      } else {
+        lines.push('      <property name="mlt_service">qtblend</property>');
+        lines.push(`      <property name="rect">${rect}</property>`);
+        lines.push('      <property name="compositing">0</property>');
+      }
       lines.push('    </transition>');
     }
   }

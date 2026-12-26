@@ -770,18 +770,42 @@ describe('Phase 3: Real-media cutout, odd dimensions, VP9/ProRes fg-out & sandwi
       compositeEdit({ edit: 'edit-short-matte.json', out: 'out/short.mp4', project: dir }, { cwd: dir }),
     ).rejects.toThrow(/exceeding matte duration/i);
 
-    // 6. --engine melt fails fast with clear error on matte edits.
-    await expect(
-      compositeEdit({ edit: 'edit.json', out: 'out/melt.mp4', engine: 'melt', project: dir }, { cwd: dir }),
-    ).rejects.toThrow(/luma mattes/i);
+    // 6. --engine melt accepts per-overlay luma matte edits and emits a matte sub-tractor in MLT XML.
+    const fakeMelt = path.join(dir, 'fake-melt');
+    await writeFile(fakeMelt, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    let capturedMltXml = '';
+    const realExec = createExec();
+    const meltMatteRes = await compositeEdit(
+      { edit: 'edit.json', out: 'out/melt.mp4', engine: 'melt', project: dir },
+      {
+        cwd: dir,
+        engineDetect: { env: { BAYAAN_MELT: fakeMelt } },
+        exec: async (bin, args, opts) => {
+          if (bin === fakeMelt) {
+            if (args[0] === '-version') return { exitCode: 0, stdout: 'melt 7.42.0', stderr: '' };
+            const mltFile = args.find((a) => a.endsWith('.mlt'))!;
+            capturedMltXml = await readFile(mltFile, 'utf8');
+            const targetArg = args.find((a) => a.startsWith('target='))!;
+            await writeFile(targetArg.slice('target='.length), await readFile(path.join(dir, 'out/sandwich.mp4')));
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+          return realExec(bin, args, opts);
+        },
+      },
+    );
+    expect(meltMatteRes.engine).toBe('melt');
+    expect(capturedMltXml).toContain('<tractor id="overlay_matte_tractor_');
+    expect(capturedMltXml).toContain('<property name="mlt_service">matte</property>');
 
-    // 7. exportOtio preserves metadata.bayaan.matte and emits warning; exportMlt also emits warning.
+    // 7. exportOtio preserves metadata.bayaan.matte and emits warning; exportMlt binds matte natively without warning.
     const otioRes = await exportOtio({ edit: 'edit.json', out: 'out/timeline.otio', project: dir }, { cwd: dir });
     expect(otioRes.warnings?.[0]).toMatch(/metadata\.bayaan\.matte/);
     const otioJson = await readFile(path.join(dir, 'out/timeline.otio'), 'utf8');
     expect(otioJson).toContain('matte-half.mp4');
     const mltRes = await exportMlt({ edit: 'edit.json', out: 'out/project.kdenlive', project: dir }, { cwd: dir });
-    expect(mltRes.warnings?.[0]).toMatch(/does not bind/);
+    expect(mltRes.warnings).toBeUndefined();
+    const mltXml = await readFile(path.join(dir, 'out/project.kdenlive'), 'utf8');
+    expect(mltXml).toContain('<property name="mlt_service">matte</property>');
   });
 
   it('validates cutout flags, doctor branches, and built CLI subprocess exit codes (0, 1, 2)', async () => {

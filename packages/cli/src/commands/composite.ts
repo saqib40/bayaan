@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -23,6 +23,8 @@ export interface CompositeOptions {
   out: string;
   engine?: string;
   crf?: string;
+  snapBeats?: string;
+  snapTolerance?: string;
   project?: string;
 }
 
@@ -32,6 +34,16 @@ export interface CompositeDeps {
   resolve: Partial<ResolveDeps>;
   engineDetect: Partial<EngineDetectDeps>;
 }
+
+export const snappedCutSchema = z.object({
+  clipId: z.string(),
+  originalS: z.number(),
+  snappedS: z.number(),
+  deltaS: z.number(),
+  beatStrength: z.number().nullable(),
+});
+
+export type SnappedCut = z.infer<typeof snappedCutSchema>;
 
 export const compositeResultSchema = z.object({
   ok: z.literal(true),
@@ -45,6 +57,7 @@ export const compositeResultSchema = z.object({
   clips: z.number().int(),
   overlays: z.number().int(),
   hasAudio: z.boolean(),
+  snappedCuts: z.array(snappedCutSchema).optional(),
   warnings: z.array(z.string()),
 });
 
@@ -90,6 +103,129 @@ function overlayDecoderArgs(codec: string | null | undefined, absSrc: string): s
   return [];
 }
 
+/** Chains FFmpeg `atempo` stages (each in [0.5, 2.0]) for any speed multiplier in [0.05, 16]. */
+function buildAtempoChain(speed: number): string {
+  if (Math.abs(speed - 1) <= 1e-4) return '';
+  const stages: number[] = [];
+  let rem = speed;
+  while (rem > 2.0) {
+    stages.push(2.0);
+    rem /= 2.0;
+  }
+  while (rem < 0.5) {
+    stages.push(0.5);
+    rem /= 0.5;
+  }
+  stages.push(roundSeconds(rem, 4));
+  return stages.map((s) => `atempo=${s}`).join(',');
+}
+
+export interface BeatPoint {
+  time: number;
+  strength: number | null;
+}
+
+/** Parses `beats.json` produced by `bayaan analyze` (`{ beats: [{ time, strength }] }` or `{ beats: number[] }`). */
+export function parseBeatsJson(raw: unknown): BeatPoint[] {
+  const obj = raw as { beats?: unknown };
+  if (!obj || !Array.isArray(obj.beats)) {
+    throw new BayaanError('Beats file must be JSON with a "beats" array (e.g. .bayaan/reference/<name>/beats.json).');
+  }
+  const out: BeatPoint[] = [];
+  for (const item of obj.beats) {
+    if (typeof item === 'number' && Number.isFinite(item) && item >= 0) {
+      out.push({ time: item, strength: null });
+    } else if (item && typeof item === 'object' && typeof (item as { time?: unknown }).time === 'number') {
+      const t = (item as { time: number }).time;
+      const st = (item as { strength?: unknown }).strength;
+      if (Number.isFinite(t) && t >= 0) {
+        out.push({ time: t, strength: typeof st === 'number' && Number.isFinite(st) ? st : null });
+      }
+    }
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+/**
+ * Snaps internal cut boundaries of a ResolvedEdit to the strongest beat within `toleranceS`
+ * while preserving total edit duration, minimum clip length (0.25s), transition safety, and source EOF bounds.
+ */
+export function snapEditCutsToBeats(
+  edit: ResolvedEdit,
+  beats: readonly BeatPoint[],
+  options: { toleranceS?: number; clipSourceDurations?: readonly number[] } = {},
+): { edit: ResolvedEdit; snappedCuts: SnappedCut[] } {
+  const toleranceS = options.toleranceS ?? 0.45;
+  if (edit.clips.length < 2 || beats.length === 0 || toleranceS <= 0) {
+    return { edit, snappedCuts: [] };
+  }
+
+  const MIN_CLIP_S = 0.25;
+  const EOF_TOL = 0.05;
+  const clips = edit.clips.map((c) => ({ ...c }));
+  const snappedCuts: SnappedCut[] = [];
+
+  for (let i = 1; i < clips.length; i++) {
+    const prev = clips[i - 1]!;
+    const curr = clips[i]!;
+    const cutS = curr.timelineStartS;
+    const candidates = beats.filter((b) => Math.abs(b.time - cutS) <= toleranceS);
+    if (candidates.length === 0) continue;
+
+    // Prefer strongest beat within tolerance; break ties by smallest time delta.
+    candidates.sort((a, b) => {
+      const sa = a.strength ?? 0.5;
+      const sb = b.strength ?? 0.5;
+      if (Math.abs(sb - sa) > 0.05) return sb - sa;
+      return Math.abs(a.time - cutS) - Math.abs(b.time - cutS);
+    });
+
+    const chosen = candidates[0]!;
+    // Quantize snapped cut points to exact integer edit frames so FFmpeg xfade and MLT frame plans never drift by +1f.
+    const snappedTime = roundSeconds(Math.round(chosen.time * edit.fps) / edit.fps, 4);
+    const delta = roundSeconds(snappedTime - cutS, 4);
+    if (Math.abs(delta) < 0.005) continue;
+
+    const nextPrevDur = roundSeconds(prev.durationS + delta, 4);
+    const nextCurrDur = roundSeconds(curr.durationS - delta, 4);
+    const minPrev = Math.max(MIN_CLIP_S, (prev.transitionIn?.durationS ?? 0) + (curr.transitionIn?.durationS ?? 0) + 0.06);
+    const nextTrans = clips[i + 1]?.transitionIn?.durationS ?? 0;
+    const minCurr = Math.max(MIN_CLIP_S, (curr.transitionIn?.durationS ?? 0) + nextTrans + 0.06);
+    if (nextPrevDur < minPrev || nextCurrDur < minCurr) continue;
+
+    const prevSpeed = prev.speed ?? 1;
+    const nextPrevOut = roundSeconds(prev.inS + nextPrevDur * prevSpeed, 4);
+    const prevSrcDur = options.clipSourceDurations?.[i - 1];
+    if (!prev.loop && prevSrcDur !== undefined && nextPrevOut > prevSrcDur + EOF_TOL) continue;
+
+    const currSpeed = curr.speed ?? 1;
+    const nextCurrOut = roundSeconds(curr.inS + nextCurrDur * currSpeed, 4);
+    const currSrcDur = options.clipSourceDurations?.[i];
+    if (!curr.loop && currSrcDur !== undefined && nextCurrOut > currSrcDur + EOF_TOL) continue;
+
+    prev.durationS = nextPrevDur;
+    prev.outS = nextPrevOut;
+    prev.timelineEndS = roundSeconds(prev.timelineStartS + nextPrevDur, 4);
+    curr.timelineStartS = snappedTime;
+    curr.durationS = nextCurrDur;
+    curr.outS = nextCurrOut;
+    curr.timelineEndS = roundSeconds(curr.timelineStartS + nextCurrDur, 4);
+
+    snappedCuts.push({
+      clipId: curr.id,
+      originalS: cutS,
+      snappedS: curr.timelineStartS,
+      deltaS: delta,
+      beatStrength: chosen.strength,
+    });
+  }
+
+  return {
+    edit: { ...edit, clips },
+    snappedCuts,
+  };
+}
+
 /**
  * Compiles a ResolvedEdit into deterministic FFmpeg input arguments and a `filter_complex` graph
  * supporting trimmed base clips, xfade dissolves (with duration-preserving hard-cut fallback when
@@ -132,10 +268,26 @@ export function buildCompositeFilterGraph(
   // 1. Base video clip inputs (0 .. N-1), normalized to identical CFR + AVTB timebase so concat + xfade never mismatch.
   edit.clips.forEach((clip, idx) => {
     const trim = clipTrims[idx]!;
-    inputArgs.push('-ss', String(trim.inS), '-t', String(trim.durationS), '-i', clip.absSrc);
-    chains.push(
-      `[${idx}:v:0]fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
-    );
+    const speed = clip.speed ?? 1;
+    const isSlowOrFast = Math.abs(speed - 1) > 1e-4;
+    const srcDur = roundSeconds(trim.durationS * speed, 4);
+    if (clip.loop) {
+      inputArgs.push('-stream_loop', '-1', '-i', clip.absSrc);
+      const ptsStep = isSlowOrFast ? `setpts=(PTS-STARTPTS)/${speed}` : 'setpts=PTS-STARTPTS';
+      chains.push(
+        `[${idx}:v:0]trim=start=${trim.inS}:duration=${srcDur},${ptsStep},fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+      );
+    } else if (isSlowOrFast) {
+      inputArgs.push('-ss', String(trim.inS), '-t', String(srcDur), '-i', clip.absSrc);
+      chains.push(
+        `[${idx}:v:0]setpts=(PTS-STARTPTS)/${speed},fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+      );
+    } else {
+      inputArgs.push('-ss', String(trim.inS), '-t', String(trim.durationS), '-i', clip.absSrc);
+      chains.push(
+        `[${idx}:v:0]fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+      );
+    }
   });
 
   // 2. Join base clips via xfade (when transitions exist and supported) or concat.
@@ -179,6 +331,9 @@ export function buildCompositeFilterGraph(
 
     edit.overlays.forEach((overlay, idx) => {
       const inIdx = nextInputIdx++;
+      const ovSpeed = overlay.kind === 'video' ? (overlay.speed ?? 1) : 1;
+      const ovSpeedChanged = Math.abs(ovSpeed - 1) > 1e-4;
+      const ovSrcDur = roundSeconds(overlay.durationS * ovSpeed, 4);
       if (overlay.kind === 'image') {
         inputArgs.push(
           '-f', 'image2',
@@ -188,9 +343,20 @@ export function buildCompositeFilterGraph(
           '-t', String(overlay.durationS),
           '-i', overlay.absSrc,
         );
+      } else if (overlay.loop) {
+        const decArgs = overlayDecoderArgs(options.overlayVideoCodecs?.[idx], overlay.absSrc);
+        inputArgs.push(...decArgs, '-stream_loop', '-1', '-i', overlay.absSrc);
       } else {
         const decArgs = overlayDecoderArgs(options.overlayVideoCodecs?.[idx], overlay.absSrc);
-        inputArgs.push(...decArgs, '-ss', String(overlay.inS), '-t', String(overlay.durationS), '-i', overlay.absSrc);
+        inputArgs.push(...decArgs, '-ss', String(overlay.inS), '-t', String(ovSrcDur), '-i', overlay.absSrc);
+      }
+
+      const ovTimingSteps: string[] = [];
+      if (overlay.kind === 'video' && overlay.loop) {
+        ovTimingSteps.push(`trim=start=${overlay.inS}:duration=${ovSrcDur}`);
+        ovTimingSteps.push(ovSpeedChanged ? `setpts=(PTS-STARTPTS)/${ovSpeed}` : 'setpts=PTS-STARTPTS');
+      } else if (overlay.kind === 'video' && ovSpeedChanged) {
+        ovTimingSteps.push(`setpts=(PTS-STARTPTS)/${ovSpeed}`);
       }
 
       const colorMatrixStep =
@@ -224,7 +390,7 @@ export function buildCompositeFilterGraph(
           );
         }
 
-        const fgSteps: string[] = [`fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
+        const fgSteps: string[] = [...ovTimingSteps, `fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
         if (geomStep) fgSteps.push(geomStep);
         fgSteps.push('settb=AVTB', 'setpts=PTS-STARTPTS');
         chains.push(`[${inIdx}:v:0]${fgSteps.join(',')}[ovfg${idx}]`);
@@ -248,7 +414,7 @@ export function buildCompositeFilterGraph(
           `[ovfg_s${idx}][ovm${idx}]alphamerge${opacityStep},settb=AVTB,setpts=PTS-STARTPTS+${overlay.atS}/TB[ov${idx}]`,
         );
       } else {
-        const ovSteps: string[] = [`fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
+        const ovSteps: string[] = [...ovTimingSteps, `fps=${edit.fps}`, 'setsar=1', ...colorMatrixStep, 'format=rgba'];
         if (geomStep) ovSteps.push(geomStep);
         if (overlay.opacity < 0.999) {
           ovSteps.push(`colorchannelmixer=aa=${roundSeconds(overlay.opacity, 4)}`);
@@ -290,9 +456,13 @@ export function buildCompositeFilterGraph(
       edit.clips.forEach((clip, idx) => {
         const trimDur = clipTrims[idx]!.durationS;
         if (!clip.muted && clip.volume > 0 && options.clipHasAudio[idx]) {
+          const speed = clip.speed ?? 1;
           const volStep = Math.abs(clip.volume - 1) > 0.001 ? `,volume=${clip.volume}` : '';
+          const tempoChain = buildAtempoChain(speed);
+          const tempoStep = tempoChain ? `,${tempoChain}` : '';
+          const loopTrimStep = clip.loop ? `,atrim=start=${clipTrims[idx]!.inS}:duration=${roundSeconds(trimDur * speed, 4)},asetpts=PTS-STARTPTS` : '';
           chains.push(
-            `[${idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${volStep},apad,atrim=0:${trimDur},asetpts=PTS-STARTPTS[a${idx}]`,
+            `[${idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${loopTrimStep}${tempoStep}${volStep},apad,atrim=0:${trimDur},asetpts=PTS-STARTPTS[a${idx}]`,
           );
         } else {
           chains.push(
@@ -436,7 +606,7 @@ export async function compositeEdit(
     throw new BayaanError(`--out must be a file path, not an existing directory: ${options.out}`);
   }
 
-  const edit = await loadEditGraph(projectDir, editFile);
+  let edit = await loadEditGraph(projectDir, editFile);
   await assertInputsExistAndDistinct(edit, outPath);
 
   const [ffmpeg, ffprobe] = await Promise.all([
@@ -459,13 +629,45 @@ export async function compositeEdit(
     edit.audio ? probeAudioOnly(ffprobe.path, deps.exec, edit.audio.absSrc) : Promise.resolve(null),
   ]);
 
+  let snappedCuts: SnappedCut[] | undefined;
+  if (options.snapBeats !== undefined) {
+    const snapTolerance =
+      options.snapTolerance !== undefined ? Number(options.snapTolerance.trim()) : 0.45;
+    if (!Number.isFinite(snapTolerance) || snapTolerance <= 0 || snapTolerance > 5) {
+      throw new BayaanError(`--snap-tolerance must be a number in (0, 5] seconds (got ${options.snapTolerance}).`);
+    }
+    const fromCwd = path.resolve(deps.cwd, options.snapBeats);
+    const fromProj = path.resolve(projectDir, options.snapBeats);
+    const beatsPath = (await stat(fromCwd).catch(() => null))?.isFile()
+      ? fromCwd
+      : (await stat(fromProj).catch(() => null))?.isFile()
+        ? fromProj
+        : null;
+    if (!beatsPath) {
+      throw new BayaanError(`Beats file not found for --snap-beats: ${options.snapBeats}`);
+    }
+    let beatsRaw: unknown;
+    try {
+      beatsRaw = JSON.parse(await readFile(beatsPath, 'utf8'));
+    } catch (error) {
+      throw new BayaanError(`Could not parse --snap-beats JSON (${options.snapBeats}): ${(error as Error).message}`);
+    }
+    const beats = parseBeatsJson(beatsRaw);
+    const snapped = snapEditCutsToBeats(edit, beats, {
+      toleranceS: snapTolerance,
+      clipSourceDurations: clipProbes.map((p) => p.duration),
+    });
+    edit = snapped.edit;
+    snappedCuts = snapped.snappedCuts;
+  }
+
   const EOF_TOLERANCE_S = 0.05;
   edit.clips.forEach((clip, idx) => {
     const p = clipProbes[idx]!;
     if (clip.inS >= p.duration) {
       throw new BayaanError(`Clip "${clip.id}" (${clip.src}) inS (${clip.inS}s) is at or beyond source duration (${p.duration}s).`);
     }
-    if (clip.outS > p.duration + EOF_TOLERANCE_S) {
+    if (!clip.loop && clip.outS > p.duration + EOF_TOLERANCE_S) {
       throw new BayaanError(
         `Clip "${clip.id}" (${clip.src}) requests [${clip.inS}s, ${clip.outS}s], exceeding source duration (${p.duration}s).`,
       );
@@ -509,9 +711,9 @@ export async function compositeEdit(
   const stagedOut = path.join(path.dirname(outPath), `.bayaan-composite-${process.pid}-${nonce}${outExt}`);
 
   if (requestedEngine === 'melt') {
-    if (edit.overlays.some((ov) => ov.matte !== undefined)) {
+    if (edit.clips.some((c) => c.loop) || edit.overlays.some((o) => o.loop)) {
       throw new BayaanError(
-        'MLT (`--engine melt`) does not currently support per-overlay grayscale luma mattes; use `--engine ffmpeg` (or `--engine auto`).',
+        'MLT (`--engine melt`) does not currently support `loop: true` on clips or overlays; use `--engine ffmpeg` (or `--engine auto`).',
       );
     }
     const melt = await detectMelt({ exec: deps.exec, ...deps.engineDetect });
@@ -566,6 +768,7 @@ export async function compositeEdit(
         clips: edit.clips.length,
         overlays: edit.overlays.length,
         hasAudio: info.audioStreams.length > 0,
+        ...(snappedCuts !== undefined ? { snappedCuts } : {}),
         warnings,
       });
     } catch (error) {
@@ -635,6 +838,7 @@ export async function compositeEdit(
       clips: edit.clips.length,
       overlays: edit.overlays.length,
       hasAudio: info.audioStreams.length > 0,
+      ...(snappedCuts !== undefined ? { snappedCuts } : {}),
       warnings,
     });
   } catch (error) {

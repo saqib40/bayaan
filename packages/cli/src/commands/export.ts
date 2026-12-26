@@ -127,14 +127,6 @@ export async function exportMlt(
   const xml = buildMltXml(edit, { relativePaths: options.relativePaths });
   await writeAtomic(outPath, xml);
 
-  const matteCount = edit.overlays.filter((o) => o.matte !== undefined).length;
-  const warnings =
-    matteCount > 0
-      ? [
-          `${matteCount} overlay(s) define a grayscale luma matte, which MLT/Kdenlive export does not bind automatically (the overlay will render opaque). Use \`bayaan composite --engine ffmpeg\` or export alpha cutouts via \`bayaan cutout --fg-out <fg.mov>\`.`,
-        ]
-      : undefined;
-
   return exportMltResultSchema.parse({
     ok: true,
     format: 'mlt',
@@ -144,7 +136,6 @@ export async function exportMlt(
     overlays: edit.overlays.length,
     duration: edit.durationS,
     fps: edit.fps,
-    ...(warnings ? { warnings } : {}),
   });
 }
 

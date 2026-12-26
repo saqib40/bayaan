@@ -502,6 +502,56 @@
               "onnxRuntimeReady"
             ],
             "additionalProperties": false
+          },
+          "browser": {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "executablePath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "env",
+                      "system"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "envVar": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": "string"
+              },
+              "missingLibs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "found",
+              "executablePath",
+              "source",
+              "missingLibs"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1622,7 +1672,7 @@
     },
     {
       "name": "audio build",
-      "description": "Compile score, SFX, dialogue and credits against src/timeline.ts",
+      "description": "Compile score, SFX, dialogue and credits against src/timeline.ts or --edit .bayaan/edit.json",
       "arguments": [],
       "options": [
         {
@@ -1635,7 +1685,7 @@
           "negate": false,
           "default": ".",
           "choices": null,
-          "description": "Remotion project directory"
+          "description": "project directory"
         },
         {
           "flags": "--config <file>",
@@ -1648,16 +1698,29 @@
           "default": ".bayaan/audio.json",
           "choices": null,
           "description": "project-relative JSON recipe"
+        },
+        {
+          "flags": "--edit <file>",
+          "long": "--edit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "use an edit.json graph for timing instead of src/timeline.ts"
         }
       ],
       "help": [
         "Usage: bayaan audio build [options]",
         "",
-        "Compile score, SFX, dialogue and credits against src/timeline.ts",
+        "Compile score, SFX, dialogue and credits against src/timeline.ts or --edit .bayaan/edit.json",
         "",
         "Options:",
-        "  --project <dir>  Remotion project directory (default: \".\")",
+        "  --project <dir>  project directory (default: \".\")",
         "  --config <file>  project-relative JSON recipe (default: \".bayaan/audio.json\")",
+        "  --edit <file>    use an edit.json graph for timing instead of src/timeline.ts",
         "  -h, --help       display help for command"
       ],
       "jsonResult": {
@@ -5503,6 +5566,69 @@
             "type": "string",
             "const": "full"
           },
+          "subjectBbox": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "coverage": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "headTopY": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "suggestedTextY": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "suggestedBlenderYOffset": {
+                    "type": "number",
+                    "minimum": -2,
+                    "maximum": 2
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height",
+                  "coverage",
+                  "headTopY",
+                  "suggestedTextY",
+                  "suggestedBlenderYOffset"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -5614,6 +5740,18 @@
           "default": null,
           "choices": null,
           "description": "Remotion project directory (default: current directory)"
+        },
+        {
+          "flags": "--browser-executable <path>",
+          "long": "--browser-executable",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "custom Chromium/Chrome headless binary path (or set BAYAAN_BROWSER_EXECUTABLE)"
         }
       ],
       "help": [
@@ -5622,14 +5760,15 @@
         "Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)",
         "",
         "Options:",
-        "  --out <file>        output .mov (prores) or .webm (vp9) path inside the project",
-        "  --codec <name>      overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)",
-        "  --composition <id>  composition id when the project registers several",
-        "  --from <seconds>    optional start time in seconds",
-        "  --to <seconds>      optional end time in seconds",
-        "  --entry <file>      Remotion entry point, relative to the project (default: \"src/index.ts\")",
-        "  --project <dir>     Remotion project directory (default: current directory)",
-        "  -h, --help          display help for command"
+        "  --out <file>                 output .mov (prores) or .webm (vp9) path inside the project",
+        "  --codec <name>               overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)",
+        "  --composition <id>           composition id when the project registers several",
+        "  --from <seconds>             optional start time in seconds",
+        "  --to <seconds>               optional end time in seconds",
+        "  --entry <file>               Remotion entry point, relative to the project (default: \"src/index.ts\")",
+        "  --project <dir>              Remotion project directory (default: current directory)",
+        "  --browser-executable <path>  custom Chromium/Chrome headless binary path (or set BAYAAN_BROWSER_EXECUTABLE)",
+        "  -h, --help                   display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5699,6 +5838,12 @@
               "count"
             ],
             "additionalProperties": false
+          },
+          "browserExecutable": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "warnings": {
             "type": "array",
@@ -5788,6 +5933,30 @@
           "default": "18",
           "choices": null,
           "description": "x264 CRF quality from 0 to 51 (lower is higher quality)"
+        },
+        {
+          "flags": "--snap-beats <file>",
+          "long": "--snap-beats",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats"
+        },
+        {
+          "flags": "--snap-tolerance <seconds>",
+          "long": "--snap-tolerance",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "maximum seconds to shift a cut when --snap-beats is set (default: 0.45)"
         }
       ],
       "help": [
@@ -5796,12 +5965,14 @@
         "Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via FFmpeg or MLT (melt)",
         "",
         "Options:",
-        "  --out <file>     output MP4/MOV path inside the project",
-        "  --edit <file>    path to edit graph JSON (default: \".bayaan/edit.json\")",
-        "  --project <dir>  project directory (default: current directory)",
-        "  --engine <name>  compositor backend: auto, ffmpeg, or melt (default: \"auto\")",
-        "  --crf <value>    x264 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
-        "  -h, --help       display help for command"
+        "  --out <file>                output MP4/MOV path inside the project",
+        "  --edit <file>               path to edit graph JSON (default: \".bayaan/edit.json\")",
+        "  --project <dir>             project directory (default: current directory)",
+        "  --engine <name>             compositor backend: auto, ffmpeg, or melt (default: \"auto\")",
+        "  --crf <value>               x264 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
+        "  --snap-beats <file>         optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats",
+        "  --snap-tolerance <seconds>  maximum seconds to shift a cut when --snap-beats is set (default: 0.45)",
+        "  -h, --help                  display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5852,6 +6023,40 @@
           },
           "hasAudio": {
             "type": "boolean"
+          },
+          "snappedCuts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clipId": {
+                  "type": "string"
+                },
+                "originalS": {
+                  "type": "number"
+                },
+                "snappedS": {
+                  "type": "number"
+                },
+                "deltaS": {
+                  "type": "number"
+                },
+                "beatStrength": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "clipId",
+                "originalS",
+                "snappedS",
+                "deltaS",
+                "beatStrength"
+              ],
+              "additionalProperties": false
+            }
           },
           "warnings": {
             "type": "array",
@@ -6414,6 +6619,30 @@
           "description": "color management view transform: agx, filmic, or standard (preset default: agx, omitted in --blend mode unless set)"
         },
         {
+          "flags": "--draft",
+          "long": "--draft",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "fast preview mode: adaptive sampling, capped Cycles bounces, and 8 default samples"
+        },
+        {
+          "flags": "--cache",
+          "long": "--cache",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "reuse cached render output from .bayaan/cache/vfx/ when inputs and options match"
+        },
+        {
           "flags": "--text <label>",
           "long": "--text",
           "short": null,
@@ -6424,6 +6653,78 @@
           "default": "BAYAAN",
           "choices": null,
           "description": "3D title text for --preset title-3d"
+        },
+        {
+          "flags": "--font <file>",
+          "long": "--font",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "custom .ttf/.otf/.woff font file for --preset title-3d"
+        },
+        {
+          "flags": "--material <preset>",
+          "long": "--material",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "surface material preset for title-3d: metallic, matte, emissive, or light"
+        },
+        {
+          "flags": "--scale <factor>",
+          "long": "--scale",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "typography scale multiplier (0.2-3) for --preset title-3d"
+        },
+        {
+          "flags": "--y-offset <units>",
+          "long": "--y-offset",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)"
+        },
+        {
+          "flags": "--framing <mode>",
+          "long": "--framing",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "camera framing preset for device-stage: hero, macro, or wide"
+        },
+        {
+          "flags": "--lighting <mode>",
+          "long": "--lighting",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "studio lighting preset for device-stage: dark, studio, or bright"
         },
         {
           "flags": "--accent <hex>",
@@ -6570,7 +6871,15 @@
         "                         set)",
         "  --look <name>          color management view transform: agx, filmic, or standard (preset default: agx, omitted in",
         "                         --blend mode unless set)",
+        "  --draft                fast preview mode: adaptive sampling, capped Cycles bounces, and 8 default samples",
+        "  --cache                reuse cached render output from .bayaan/cache/vfx/ when inputs and options match",
         "  --text <label>         3D title text for --preset title-3d (default: \"BAYAAN\")",
+        "  --font <file>          custom .ttf/.otf/.woff font file for --preset title-3d",
+        "  --material <preset>    surface material preset for title-3d: metallic, matte, emissive, or light",
+        "  --scale <factor>       typography scale multiplier (0.2-3) for --preset title-3d",
+        "  --y-offset <units>     vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)",
+        "  --framing <mode>       camera framing preset for device-stage: hero, macro, or wide",
+        "  --lighting <mode>      studio lighting preset for device-stage: dark, studio, or bright",
         "  --accent <hex>         accent hex color (#RRGGBB) for 3D presets (default: \"#38BDF8\")",
         "  --bg <hex>             background hex color (#RRGGBB) when opaque (default: \"#090D16\")",
         "  --texture <file>       local image/video texture for --preset device-stage screen",
@@ -6658,6 +6967,10 @@
           "hasAudio": {
             "type": "boolean"
           },
+          "cached": {
+            "default": false,
+            "type": "boolean"
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -6679,6 +6992,7 @@
           "frames",
           "duration",
           "hasAudio",
+          "cached",
           "warnings"
         ],
         "additionalProperties": false

@@ -54,6 +54,10 @@ export const editClipSchema = z
     sceneId: xmlSafeLabelSchema.optional(),
     /** Fit mode when clip aspect ratio differs from canvas: cover (crop-fill) or contain (letterbox). */
     fit: z.enum(['cover', 'contain']).default('cover'),
+    /** Playback speed multiplier (0.05..16; e.g. 0.25 stretches a 1s 3D render to 4s). */
+    speed: z.number().finite().min(0.05).max(16).default(1),
+    /** Loop shorter source media to fill durationS (useful for short ambient/3D loops). */
+    loop: z.boolean().default(false),
     /** Linear audio volume multiplier for clip audio when using clip audio (0..4). */
     volume: z.number().finite().min(0).max(4).default(1),
     /** Mute clip native audio (e.g. when using mastered audio.src mix). */
@@ -110,6 +114,10 @@ export const editOverlaySchema = z
     fit: z.enum(['cover', 'contain']).optional(),
     /** Alpha opacity multiplier in (0, 1]. */
     opacity: z.number().finite().gt(0).max(1).default(1),
+    /** Playback speed multiplier for video overlays (0.05..16; must be 1 for image overlays). */
+    speed: z.number().finite().min(0.05).max(16).default(1),
+    /** Loop shorter video overlay media to fill durationS. */
+    loop: z.boolean().default(false),
     /** Whether src is a single still image (PNG/WebP) or an alpha video (ProRes 4444 / VP9). */
     kind: z.enum(['video', 'image']).default('video'),
     /** Optional grayscale luma matte (from `bayaan cutout`) to mask this overlay via `alphamerge`. */
@@ -120,6 +128,9 @@ export const editOverlaySchema = z
   })
   .refine((overlay) => overlay.kind !== 'image' || overlay.inS === 0, {
     message: 'Image overlays (kind: "image") cannot specify a non-zero inS.',
+  })
+  .refine((overlay) => overlay.kind !== 'image' || overlay.speed === 1, {
+    message: 'Image overlays (kind: "image") cannot specify speed !== 1.',
   });
 
 export const editAudioSchema = z.strictObject({
@@ -171,6 +182,8 @@ export interface ResolvedClip {
   timelineStartS: number;
   timelineEndS: number;
   fit: 'cover' | 'contain';
+  speed: number;
+  loop: boolean;
   volume: number;
   muted: boolean;
   transitionIn?: EditTransition;
@@ -199,6 +212,8 @@ export interface ResolvedOverlay {
   height?: number;
   fit?: 'cover' | 'contain';
   opacity: number;
+  speed: number;
+  loop: boolean;
   matte?: ResolvedMatte;
 }
 
@@ -282,7 +297,7 @@ export async function resolveEditGraph(
 
     let durationS: number;
     if (clip.outS !== undefined) {
-      durationS = clip.outS - clip.inS;
+      durationS = (clip.outS - clip.inS) / clip.speed;
     } else if (clip.durationS !== undefined) {
       durationS = clip.durationS;
     } else if (clip.sceneId !== undefined) {
@@ -318,16 +333,19 @@ export async function resolveEditGraph(
 
     const startS = roundTime(cursorS);
     const endS = roundTime(startS + durationS);
+    const sourceSpanS = clip.outS !== undefined ? clip.outS - clip.inS : durationS * clip.speed;
     resolvedClips.push({
       id: clip.id,
       src: clip.src,
       absSrc,
       inS: roundTime(clip.inS),
-      outS: roundTime(clip.inS + durationS),
+      outS: roundTime(clip.inS + sourceSpanS),
       durationS: roundTime(durationS),
       timelineStartS: startS,
       timelineEndS: endS,
       fit: clip.fit,
+      speed: clip.speed,
+      loop: clip.loop,
       volume: clip.volume,
       muted: clip.muted,
       ...(transitionIn ? { transitionIn } : {}),
@@ -402,6 +420,8 @@ export async function resolveEditGraph(
       ...(overlay.height !== undefined ? { height: overlay.height } : {}),
       ...(overlay.fit !== undefined ? { fit: overlay.fit } : {}),
       opacity: overlay.opacity,
+      speed: overlay.kind === 'image' ? 1 : overlay.speed,
+      loop: overlay.kind === 'image' ? false : overlay.loop,
       ...(resolvedMatte ? { matte: resolvedMatte } : {}),
     });
   }

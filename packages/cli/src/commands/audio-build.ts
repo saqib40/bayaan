@@ -5,8 +5,9 @@ import { licenseSchema, projectFile, recordAudioLicenses } from '../audio/licens
 import { masterAudio, masterSchema, measurementSchema } from '../audio/master.js';
 import { addSection, duckMusic, duckingSchema, planScore, RATE, sectionSchema } from '../audio/score.js';
 import { isSampleSfxCue, renderSfxStem, sfxSchema } from '../audio/sfx.js';
-import { parseAudioTimeline } from '../audio/timeline.js';
+import { parseAudioTimeline, type AudioTimeline } from '../audio/timeline.js';
 import { voiceAlignment } from '../audio/voice-alignment.js';
+import { DEFAULT_EDIT_CONFIG, loadEditGraph, type ResolvedEdit } from '../edit/schema.js';
 import { BayaanError } from '../errors.js';
 import { resolveFfmpeg, resolveFfprobe } from '../ffmpeg/resolve.js';
 import { exec } from '../ffmpeg/run.js';
@@ -102,18 +103,65 @@ async function writeStem(tools: MediaTools, temp: string, file: string, pcm: Flo
   await runFfmpeg(tools, [...args, file], 'writing audio stem');
 }
 
-export async function buildAudio(configPath = '.bayaan/audio.json', projectDir = process.cwd()) {
+/**
+ * Converts a resolved `.bayaan/edit.json` graph into an AudioTimeline keyed by clip IDs.
+ * Clamps each act's end frame to the next clip's timeline start frame so `transitionIn` dissolves
+ * never cause overlapping score sections in `planScore()` and total frames never overshoot.
+ */
+export function editGraphToAudioTimeline(editGraph: ResolvedEdit): AudioTimeline {
+  const fps = editGraph.fps;
+  const durationInFrames = Math.max(1, Math.round(editGraph.durationS * fps));
+  const ranges = new Map<string, { from: number; durationInFrames: number }>();
+  for (let i = 0; i < editGraph.clips.length; i++) {
+    const clip = editGraph.clips[i]!;
+    const nextClip = editGraph.clips[i + 1];
+    const from = Math.max(0, Math.min(durationInFrames - 1, Math.round(clip.timelineStartS * fps)));
+    const rawEnd = Math.min(durationInFrames, Math.max(from + 1, Math.round(clip.timelineEndS * fps)));
+    const end = nextClip
+      ? Math.max(from + 1, Math.min(rawEnd, Math.round(nextClip.timelineStartS * fps)))
+      : durationInFrames;
+    ranges.set(clip.id, {
+      from,
+      durationInFrames: Math.max(1, end - from),
+    });
+  }
+  return { fps, durationInFrames, ranges };
+}
+
+export async function buildAudio(
+  configPath = '.bayaan/audio.json',
+  projectDir = process.cwd(),
+  options: { edit?: string } = {},
+) {
   const root = path.resolve(projectDir);
   return withProjectEdit(root, false, async edit => {
     const config = audioConfigSchema.parse(JSON.parse(await edit.read(configPath)));
-    return stageAudio(edit, root, configPath, config, await edit.read('src/timeline.ts'));
+    if (options.edit !== undefined) {
+      const resolved = await loadEditGraph(root, options.edit);
+      return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved));
+    }
+    let timelineSource: string | undefined;
+    try {
+      timelineSource = await edit.read('src/timeline.ts');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        // Footage-first fallback: if no Remotion src/timeline.ts exists, try .bayaan/edit.json.
+        const resolved = await loadEditGraph(root, DEFAULT_EDIT_CONFIG).catch(() => null);
+        if (resolved) {
+          return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved));
+        }
+      }
+      throw error;
+    }
+    return stageAudio(edit, root, configPath, config, timelineSource);
   });
 }
 
-/** Render against proposed timeline text, without exposing a partial edit to Remotion. */
+/** Render against proposed timeline text or resolved edit graph timeline, without exposing a partial edit to Remotion. */
 export async function stageAudio(edit: ProjectEdit, root: string, configPath: string,
-  config: z.infer<typeof audioConfigSchema>, timelineSource: string) {
-  const timeline = parseAudioTimeline(timelineSource);
+  config: z.infer<typeof audioConfigSchema>, timelineSourceOrModel: string | AudioTimeline) {
+  const timeline = typeof timelineSourceOrModel === 'string' ? parseAudioTimeline(timelineSourceOrModel) : timelineSourceOrModel;
   const samples = Math.round(timeline.durationInFrames * RATE / timeline.fps);
   if (samples < 1 || samples > 600 * RATE) throw new BayaanError('Audio builds support up to 10 minutes per composition.');
   const musicSource = config.music ? sourcePath(root, config.music.src) : undefined;
