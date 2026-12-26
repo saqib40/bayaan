@@ -34,7 +34,7 @@ jobs:
       - run: npm test
       # With pending changesets this opens/updates the "Version Packages" PR; once that PR is merged
       # (no changesets left) it runs `npm run release`, i.e. `changeset publish` → `npm publish --provenance --access public`.
-      - uses: changesets/action@v1
+      - uses: changesets/action@v2
         with:
           version: npm run version
           publish: npm run release
