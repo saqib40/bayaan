@@ -803,6 +803,30 @@ bayaan vfx render --preset title-3d --text "LAUNCH" --transparent --out out/hero
 bayaan vfx render --preset filmic-grade --input out/video.mp4 --out out/filmic.mp4 --bloom 0.4 --look agx --json
 ```
 
+## `bayaan route`
+
+Inspect detected local capabilities (`bayaan doctor`) and recommend the optimal engine tier (Tier 0–3),
+graceful fallback, skill, and exact Bayaan command sequence for one editing intent or all intents.
+
+```text
+bayaan route [intent] [--project <dir>]
+```
+
+| Argument / Option | Default | Meaning |
+|---|---|---|
+| `[intent]` | `all` | Optional intent: `all`, `motion-graphics`, `footage-edit`, `text-behind-subject`, `hero-3d`, `filmic-finish`, or `nle-handoff` |
+| `--project <dir>` | current directory | Project directory to inspect for Remotion and STT configuration |
+
+- Always routes to the highest-fidelity locally available backend (`BAYAAN_MATTE_CMD` → RVM ONNX → chroma/luma; `melt` → `ffmpeg`; Blender (`4.2+`/`5.x` recommended; older installs routed with an upgrade hint) → Remotion / `bayaan grade`) and includes actionable `upgradeHint` guidance when a fallback is used.
+- `--json`: `{ ok, intent, availableTiers: { tier0, tier1, tier2, tier3 }, recommendations: [{ intent, tier, engine, fallbackUsed, primarySkill, supportingSkills, commands, notes, upgradeHint }] }`.
+- Exit: `0`; `1` for an unknown intent or missing `--project` directory.
+
+```bash
+bayaan route --json
+bayaan route text-behind-subject --json
+bayaan route hero-3d --project video --json
+```
+
 ## `bayaan remux-audio`
 
 Replace a rendered video's audio track losslessly using a Remotion WAV render (or `--audio <file>`).

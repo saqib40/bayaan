@@ -23,6 +23,7 @@ import { runNew } from './commands/new.js';
 import { runPatch, type PatchOptions } from './commands/patch.js';
 import { runRemuxAudio, type RemuxAudioOptions } from './commands/remux-audio.js';
 import { runRenderOverlay, type RenderOverlayOptions } from './commands/render-overlay.js';
+import { runRoute, type RouteOptions } from './commands/route.js';
 import { runStart, type StartOptions } from './commands/start.js';
 import { runSync, type SyncOptions } from './commands/sync.js';
 import { retimeTimeline, rollTimeline, type RetimeOptions, type RollOptions } from './commands/timeline-retime.js';
@@ -462,6 +463,18 @@ export function createProgram(): Command {
     .option('--project <dir>', 'project directory (default: current directory)')
     .action(async (options: VfxRenderOptions, command: Command) => {
       process.exitCode = await runVfxRender(options, outputFor(command));
+    });
+
+  program
+    .command('route')
+    .argument(
+      '[intent]',
+      'optional workflow intent: all, motion-graphics, footage-edit, text-behind-subject, hero-3d, filmic-finish, nle-handoff',
+    )
+    .description('Recommend optimal engine tier, fallback, skill, and commands for an editing intent based on detected local capabilities')
+    .option('--project <dir>', 'project directory to probe for Remotion and STT config (default: current directory)')
+    .action(async (intent: string | undefined, options: RouteOptions, command: Command) => {
+      process.exitCode = await runRoute(intent, options, outputFor(command));
     });
 
   program

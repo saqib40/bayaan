@@ -19,6 +19,7 @@ import { newResultSchema } from '../../src/commands/new.js';
 import { patchResultSchema } from '../../src/commands/patch.js';
 import { remuxAudioResultSchema } from '../../src/commands/remux-audio.js';
 import { renderOverlayResultSchema } from '../../src/commands/render-overlay.js';
+import { routeResultSchema } from '../../src/routing/capabilities.js';
 import { startResultSchema } from '../../src/commands/start.js';
 import { syncResultSchema } from '../../src/commands/sync.js';
 import { retimeResultSchema, rollResultSchema } from '../../src/commands/timeline-retime.js';
@@ -53,6 +54,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   'export mlt': exportMltResultSchema,
   'vfx presets': vfxPresetsResultSchema,
   'vfx render': vfxRenderResultSchema,
+  route: routeResultSchema,
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
   audit: auditResultSchema,

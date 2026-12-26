@@ -1,0 +1,78 @@
+name: Real External Engines (Layer 3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      install_blender:
+        description: 'Install Blender and run real Tier 3 headless title-3d smoke test'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-engines:
+    name: Real MLT + optional Blender smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install real open-source media engines
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          INSTALL_BLENDER: ${{ inputs.install_blender }}
+        run: |
+          sudo -E apt-get update
+          sudo -E apt-get install -y --no-install-recommends melt ffmpeg
+          if [[ "$INSTALL_BLENDER" == "true" ]]; then
+            sudo -E apt-get install -y --no-install-recommends blender
+          fi
+      - run: npm ci
+      - run: npm run build
+      - name: Verify doctor, capability routing, real MLT composite, and optional Blender render
+        env:
+          INSTALL_BLENDER: ${{ inputs.install_blender }}
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          mkdir -p "$TMP/.bayaan" "$TMP/out"
+          ffmpeg -v error -nostdin -f lavfi -i color=c=blue:s=160x90:d=0.6:r=15 -pix_fmt yuv420p "$TMP/clip.mp4"
+          printf '{"width":160,"height":90,"fps":15,"clips":[{"id":"c1","src":"clip.mp4","inS":0,"outS":0.4}]}\n' > "$TMP/.bayaan/edit.json"
+
+          DOCTOR_JSON="$(node packages/cli/dist/cli.js doctor --json)"
+          echo "$DOCTOR_JSON" | node -e '
+            const r = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (!r.ok || !r.engines?.melt?.found) throw new Error("Expected doctor ok and melt found");
+            if (process.env.INSTALL_BLENDER === "true" && !r.engines?.blender?.found) {
+              throw new Error("Expected blender found when install_blender=true");
+            }
+          '
+
+          ROUTE_JSON="$(node packages/cli/dist/cli.js route --project "$TMP" --json)"
+          echo "$ROUTE_JSON" | node -e '
+            const r = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const footage = r.recommendations.find(x => x.intent === "footage-edit");
+            if (!r.ok || footage?.engine !== "melt") throw new Error("Expected footage-edit routed to melt");
+          '
+
+          node packages/cli/dist/cli.js composite --project "$TMP" --engine melt --out out/mlt.mp4 --json
+          test -s "$TMP/out/mlt.mp4"
+
+          if [[ "$INSTALL_BLENDER" == "true" ]]; then
+            node packages/cli/dist/cli.js vfx presets --json
+            node packages/cli/dist/cli.js vfx render --project "$TMP" --preset title-3d --text "BAYAAN" --from-frame 1 --to-frame 2 --width 160 --height 90 --fps 15 --out out/title3d.mp4 --json
+            test -s "$TMP/out/title3d.mp4"
+          fi

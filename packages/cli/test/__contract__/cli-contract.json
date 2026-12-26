@@ -88,6 +88,8 @@
     "  export                         Export .bayaan/edit.json to open NLE formats (OpenTimelineIO .otio, MLT/Kdenlive",
     "                                 .mlt/.kdenlive)",
     "  vfx                            Tier 3 Blender 4.x/5.x headless hero shots, 3D overlays and 32-bit filmic compositor",
+    "  route [options] [intent]       Recommend optimal engine tier, fallback, skill, and commands for an editing intent",
+    "                                 based on detected local capabilities",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
     "  audit [options] [dir]          Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
@@ -6678,6 +6680,266 @@
           "duration",
           "hasAudio",
           "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "route",
+      "description": "Recommend optimal engine tier, fallback, skill, and commands for an editing intent based on detected local capabilities",
+      "arguments": [
+        {
+          "name": "intent",
+          "description": "optional workflow intent: all, motion-graphics, footage-edit, text-behind-subject, hero-3d, filmic-finish, nle-handoff",
+          "required": false,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory to probe for Remotion and STT config (default: current directory)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan route [options] [intent]",
+        "",
+        "Recommend optimal engine tier, fallback, skill, and commands for an editing intent based on detected local capabilities",
+        "",
+        "Arguments:",
+        "  intent           optional workflow intent: all, motion-graphics, footage-edit, text-behind-subject, hero-3d,",
+        "                   filmic-finish, nle-handoff",
+        "",
+        "Options:",
+        "  --project <dir>  project directory to probe for Remotion and STT config (default: current directory)",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "all"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "motion-graphics",
+                  "footage-edit",
+                  "text-behind-subject",
+                  "hero-3d",
+                  "filmic-finish",
+                  "nle-handoff"
+                ]
+              }
+            ]
+          },
+          "availableTiers": {
+            "type": "object",
+            "properties": {
+              "tier0": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "type": "boolean"
+                  },
+                  "remotion": {
+                    "type": "boolean"
+                  },
+                  "gradeReady": {
+                    "type": "boolean"
+                  },
+                  "sttReady": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ready",
+                  "remotion",
+                  "gradeReady",
+                  "sttReady"
+                ],
+                "additionalProperties": false
+              },
+              "tier1": {
+                "type": "object",
+                "properties": {
+                  "ffmpegComposite": {
+                    "type": "boolean"
+                  },
+                  "melt": {
+                    "type": "boolean"
+                  },
+                  "kdenlive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ffmpegComposite",
+                  "melt",
+                  "kdenlive"
+                ],
+                "additionalProperties": false
+              },
+              "tier2": {
+                "type": "object",
+                "properties": {
+                  "bestBackend": {
+                    "type": "string",
+                    "enum": [
+                      "custom",
+                      "rvm",
+                      "chroma",
+                      "luma",
+                      "none"
+                    ]
+                  },
+                  "customReady": {
+                    "type": "boolean"
+                  },
+                  "rvmReady": {
+                    "type": "boolean"
+                  },
+                  "chromaLumaReady": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "bestBackend",
+                  "customReady",
+                  "rvmReady",
+                  "chromaLumaReady"
+                ],
+                "additionalProperties": false
+              },
+              "tier3": {
+                "type": "object",
+                "properties": {
+                  "blender": {
+                    "type": "boolean"
+                  },
+                  "blenderVersion": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "recommendedVersion": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "blender",
+                  "blenderVersion",
+                  "recommendedVersion"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "tier0",
+              "tier1",
+              "tier2",
+              "tier3"
+            ],
+            "additionalProperties": false
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "intent": {
+                  "type": "string",
+                  "enum": [
+                    "motion-graphics",
+                    "footage-edit",
+                    "text-behind-subject",
+                    "hero-3d",
+                    "filmic-finish",
+                    "nle-handoff"
+                  ]
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "tier0",
+                    "tier1",
+                    "tier2",
+                    "tier3"
+                  ]
+                },
+                "engine": {
+                  "type": "string"
+                },
+                "fallbackUsed": {
+                  "type": "boolean"
+                },
+                "primarySkill": {
+                  "type": "string"
+                },
+                "supportingSkills": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "commands": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "upgradeHint": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "intent",
+                "tier",
+                "engine",
+                "fallbackUsed",
+                "primarySkill",
+                "supportingSkills",
+                "commands",
+                "notes",
+                "upgradeHint"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "intent",
+          "availableTiers",
+          "recommendations"
         ],
         "additionalProperties": false
       }
