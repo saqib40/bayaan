@@ -181,7 +181,9 @@ export function snapEditCutsToBeats(
     });
 
     const chosen = candidates[0]!;
-    const delta = roundSeconds(chosen.time - cutS, 4);
+    // Quantize snapped cut points to exact integer edit frames so FFmpeg xfade and MLT frame plans never drift by +1f.
+    const snappedTime = roundSeconds(Math.round(chosen.time * edit.fps) / edit.fps, 4);
+    const delta = roundSeconds(snappedTime - cutS, 4);
     if (Math.abs(delta) < 0.005) continue;
 
     const nextPrevDur = roundSeconds(prev.durationS + delta, 4);
@@ -204,7 +206,7 @@ export function snapEditCutsToBeats(
     prev.durationS = nextPrevDur;
     prev.outS = nextPrevOut;
     prev.timelineEndS = roundSeconds(prev.timelineStartS + nextPrevDur, 4);
-    curr.timelineStartS = roundSeconds(chosen.time, 4);
+    curr.timelineStartS = snappedTime;
     curr.durationS = nextCurrDur;
     curr.outS = nextCurrOut;
     curr.timelineEndS = roundSeconds(curr.timelineStartS + nextCurrDur, 4);
@@ -709,11 +711,6 @@ export async function compositeEdit(
   const stagedOut = path.join(path.dirname(outPath), `.bayaan-composite-${process.pid}-${nonce}${outExt}`);
 
   if (requestedEngine === 'melt') {
-    if (edit.overlays.some((ov) => ov.matte !== undefined)) {
-      throw new BayaanError(
-        'MLT (`--engine melt`) does not currently support per-overlay grayscale luma mattes; use `--engine ffmpeg` (or `--engine auto`).',
-      );
-    }
     if (edit.clips.some((c) => c.loop) || edit.overlays.some((o) => o.loop)) {
       throw new BayaanError(
         'MLT (`--engine melt`) does not currently support `loop: true` on clips or overlays; use `--engine ffmpeg` (or `--engine auto`).',

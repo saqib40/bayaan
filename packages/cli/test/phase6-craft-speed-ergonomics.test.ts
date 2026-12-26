@@ -286,7 +286,7 @@ describe('Phase 6 — edit.json speed/loop & --snap-beats (bayaan-5c4.3)', () =>
     expect(mltXml).toContain('<property name="mlt_service">timewarp</property>');
     expect(mltXml).toContain('0.5:');
 
-    // Pure beat-snap test: cut at 1.2s snaps to strong beat at 1.05s, cut at 3.0s snaps to 3.2s
+    // Pure beat-snap test: cut at 1.2s snaps to strong beat at 1.05s -> quantized to 1.04s @ 25fps, cut at 3.0s snaps to 3.2s
     const beats = parseBeatsJson({
       beats: [
         { time: 1.05, strength: 0.95 },
@@ -299,9 +299,9 @@ describe('Phase 6 — edit.json speed/loop & --snap-beats (bayaan-5c4.3)', () =>
       clipSourceDurations: [0.6, 0.6, 2.0],
     });
     expect(snapped.snappedCuts).toHaveLength(2);
-    expect(snapped.snappedCuts[0]!.snappedS).toBe(1.05);
+    expect(snapped.snappedCuts[0]!.snappedS).toBe(1.04);
     expect(snapped.snappedCuts[1]!.snappedS).toBe(3.2);
-    expect(snapped.edit.clips[0]!.durationS).toBeCloseTo(1.05, 3);
+    expect(snapped.edit.clips[0]!.durationS).toBeCloseTo(1.04, 3);
 
     // End-to-end real FFmpeg composite with speed + loop + --snap-beats!
     await mkdir(path.join(dir, '.bayaan'), { recursive: true });
@@ -376,7 +376,7 @@ describe('Phase 6 — footage-first bayaan audio build --edit (bayaan-5c4.4)', (
     expect(tl.fps).toBe(25);
     expect(tl.durationInFrames).toBe(75);
     expect(tl.ranges.get('act1')).toEqual({ from: 0, durationInFrames: 38 });
-    expect(tl.ranges.get('act2')).toEqual({ from: 38, durationInFrames: 38 });
+    expect(tl.ranges.get('act2')).toEqual({ from: 38, durationInFrames: 37 });
 
     await writeFile(
       path.join(dir, '.bayaan', 'audio.json'),
@@ -402,6 +402,32 @@ describe('Phase 6 — footage-first bayaan audio build --edit (bayaan-5c4.4)', (
     expect(built.sections).toHaveLength(2);
     expect(built.measured).toBeDefined();
     expect((await stat(path.join(dir, 'public/audio/mix.wav'))).size).toBeGreaterThan(0);
+
+    // Dissolve overlap regression: transitionIn dissolves must produce contiguous, non-overlapping score sections
+    await writeFile(
+      path.join(dir, '.bayaan', 'edit-dissolve.json'),
+      JSON.stringify({
+        width: 160,
+        height: 90,
+        fps: 25,
+        clips: [
+          { id: 'act1', src: 'media/shot1.mp4', durationS: 1.5 },
+          { id: 'act2', src: 'media/shot2.mp4', durationS: 1.5, transitionIn: { type: 'dissolve', durationS: 0.4 } },
+        ],
+      }),
+      'utf8',
+    );
+    const dissolveResolved = await resolveEditGraph(
+      JSON.parse(await readFile(path.join(dir, '.bayaan', 'edit-dissolve.json'), 'utf8')),
+      dir,
+    );
+    const dissolveTl = editGraphToAudioTimeline(dissolveResolved);
+    expect(dissolveTl.durationInFrames).toBe(65); // (1.5 + 1.5 - 0.4) * 25
+    expect(dissolveTl.ranges.get('act1')).toEqual({ from: 0, durationInFrames: 28 }); // [0, 1.1s)
+    expect(dissolveTl.ranges.get('act2')).toEqual({ from: 28, durationInFrames: 37 }); // [1.1s, 2.6s)
+    const builtDissolve = await buildAudio('.bayaan/audio.json', dir, { edit: '.bayaan/edit-dissolve.json' });
+    expect(builtDissolve.ok).toBe(true);
+    expect(builtDissolve.sections).toHaveLength(2);
 
     // Automatic fallback when src/timeline.ts does not exist and .bayaan/edit.json does exist
     const autoBuilt = await buildAudio('.bayaan/audio.json', dir);

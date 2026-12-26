@@ -3,6 +3,7 @@ import { statSync } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { resolveBrowserExecutable } from '../engines/browser.js';
 import { BayaanError, ExitCode, type ExitCodeValue } from '../errors.js';
 import { resolveFfprobe, type ResolveDeps } from '../ffmpeg/resolve.js';
 import { createExec, type ExecFn, type ExecResult } from '../ffmpeg/run.js';
@@ -24,6 +25,7 @@ export interface RenderOverlayOptions {
   to?: string;
   entry?: string;
   project?: string;
+  browserExecutable?: string;
 }
 
 export interface RenderOverlayDeps {
@@ -31,6 +33,8 @@ export interface RenderOverlayDeps {
   exec: ExecFn;
   remotion: Partial<RemotionCliLookup>;
   resolve: Partial<ResolveDeps>;
+  env?: Record<string, string | undefined>;
+  platform?: NodeJS.Platform;
 }
 
 export const renderOverlayResultSchema = z.object({
@@ -45,6 +49,7 @@ export const renderOverlayResultSchema = z.object({
   height: z.number().int(),
   fps: z.number(),
   frames: z.object({ start: z.number().int(), end: z.number().int(), count: z.number().int() }),
+  browserExecutable: z.string().nullable().optional(),
   warnings: z.array(z.string()),
 });
 
@@ -56,6 +61,7 @@ export interface OverlayRenderArgsOptions {
   outPath: string;
   codec: OverlayCodec;
   frames?: { start: number; end: number };
+  browserExecutable?: string;
   verbose: boolean;
 }
 
@@ -72,6 +78,7 @@ export function overlayRenderArgs(options: OverlayRenderArgsOptions): string[] {
     options.outPath,
     ...codecArgs,
     ...(options.frames ? [`--frames=${options.frames.start}-${options.frames.end}`] : []),
+    ...(options.browserExecutable ? [`--browser-executable=${options.browserExecutable}`] : []),
     '--muted',
     '--overwrite',
     `--log=${options.verbose ? 'verbose' : 'error'}`,
@@ -106,8 +113,19 @@ function remotionFailure(what: string, result: ExecResult): BayaanError {
   return new BayaanError(`remotion ${what} failed (exit ${result.exitCode}):\n${tail(`${result.stdout}\n${result.stderr}`)}`);
 }
 
-async function listCompositions(cli: RemotionCli, exec: ExecFn, projectDir: string, entry: string): Promise<CompositionInfo[]> {
-  const result = await exec(cli.command, [...cli.args, ...compositionsArgs(entry)], { cwd: projectDir });
+async function listCompositions(
+  cli: RemotionCli,
+  exec: ExecFn,
+  projectDir: string,
+  entry: string,
+  browserExecutable?: string,
+): Promise<CompositionInfo[]> {
+  const args = [
+    ...cli.args,
+    ...compositionsArgs(entry),
+    ...(browserExecutable ? [`--browser-executable=${browserExecutable}`] : []),
+  ];
+  const result = await exec(cli.command, args, { cwd: projectDir });
   if (result.exitCode !== 0) throw remotionFailure('compositions', result);
   const compositions = parseCompositions(result.stdout);
   if (compositions.length === 0) {
@@ -220,8 +238,18 @@ export async function renderOverlay(
     throw new BayaanError(`Entry point not found: ${entry} in ${projectDir} (pass --entry <file>).`);
   }
 
+  const browserExecutable = resolveBrowserExecutable({
+    flag: options.browserExecutable,
+    env: deps.env ?? process.env,
+    cwd: deps.cwd,
+    platform: deps.platform,
+  });
+
   const cli = resolveRemotionCli(projectDir, deps.remotion);
-  const composition = selectComposition(await listCompositions(cli, exec, projectDir, entry), options.composition);
+  const composition = selectComposition(
+    await listCompositions(cli, exec, projectDir, entry, browserExecutable),
+    options.composition,
+  );
   const compositionDurationS = composition.durationInFrames / composition.fps;
 
   const fromS = options.from !== undefined ? parseZoomNumber('from', options.from) : 0;
@@ -259,6 +287,7 @@ export async function renderOverlay(
       outPath: stagedOut,
       codec,
       ...(options.from !== undefined || options.to !== undefined ? { frames: { start: startFrame, end: endFrame } } : {}),
+      ...(browserExecutable ? { browserExecutable } : {}),
       verbose: output.verbose,
     });
     const res = await exec(cli.command, [...cli.args, ...args], { cwd: projectDir });
@@ -289,6 +318,7 @@ export async function renderOverlay(
       height: composition.height,
       fps: composition.fps,
       frames: { start: startFrame, end: endFrame, count: endFrame - startFrame + 1 },
+      browserExecutable: browserExecutable ?? null,
       warnings,
     });
   } catch (error) {

@@ -103,15 +103,26 @@ async function writeStem(tools: MediaTools, temp: string, file: string, pcm: Flo
   await runFfmpeg(tools, [...args, file], 'writing audio stem');
 }
 
-/** Converts a resolved `.bayaan/edit.json` graph into an AudioTimeline keyed by clip IDs. */
+/**
+ * Converts a resolved `.bayaan/edit.json` graph into an AudioTimeline keyed by clip IDs.
+ * Clamps each act's end frame to the next clip's timeline start frame so `transitionIn` dissolves
+ * never cause overlapping score sections in `planScore()` and total frames never overshoot.
+ */
 export function editGraphToAudioTimeline(editGraph: ResolvedEdit): AudioTimeline {
   const fps = editGraph.fps;
   const durationInFrames = Math.max(1, Math.round(editGraph.durationS * fps));
   const ranges = new Map<string, { from: number; durationInFrames: number }>();
-  for (const clip of editGraph.clips) {
+  for (let i = 0; i < editGraph.clips.length; i++) {
+    const clip = editGraph.clips[i]!;
+    const nextClip = editGraph.clips[i + 1];
+    const from = Math.max(0, Math.min(durationInFrames - 1, Math.round(clip.timelineStartS * fps)));
+    const rawEnd = Math.min(durationInFrames, Math.max(from + 1, Math.round(clip.timelineEndS * fps)));
+    const end = nextClip
+      ? Math.max(from + 1, Math.min(rawEnd, Math.round(nextClip.timelineStartS * fps)))
+      : durationInFrames;
     ranges.set(clip.id, {
-      from: Math.max(0, Math.round(clip.timelineStartS * fps)),
-      durationInFrames: Math.max(1, Math.round(clip.durationS * fps)),
+      from,
+      durationInFrames: Math.max(1, end - from),
     });
   }
   return { fps, durationInFrames, ranges };

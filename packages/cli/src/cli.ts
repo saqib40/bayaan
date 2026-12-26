@@ -379,6 +379,10 @@ export function createProgram(): Command {
     .option('--to <seconds>', 'optional end time in seconds')
     .option('--entry <file>', 'Remotion entry point, relative to the project', 'src/index.ts')
     .option('--project <dir>', 'Remotion project directory (default: current directory)')
+    .option(
+      '--browser-executable <path>',
+      'custom Chromium/Chrome headless binary path (or set BAYAAN_BROWSER_EXECUTABLE)',
+    )
     .action(async (options: RenderOverlayOptions, command: Command) => {
       process.exitCode = await runRenderOverlay(options, outputFor(command));
     });

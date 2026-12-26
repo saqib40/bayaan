@@ -104,6 +104,17 @@ export {
   type EngineDetectDeps,
 } from './engines/detect.js';
 export {
+  BROWSER_ENV_VAR,
+  PUPPETEER_BROWSER_ENV_VAR,
+  browserReportSchema,
+  parseLddMissingLibs,
+  resolveBrowserExecutable,
+  detectBrowser,
+  type BrowserReport,
+  type BrowserDetectDeps,
+  type ResolveBrowserExecutableOptions,
+} from './engines/browser.js';
+export {
   VFX_PRESETS,
   VFX_PRESET_IDS,
   VFX_TITLE_MATERIALS,

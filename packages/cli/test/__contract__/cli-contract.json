@@ -502,6 +502,56 @@
               "onnxRuntimeReady"
             ],
             "additionalProperties": false
+          },
+          "browser": {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "executablePath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "env",
+                      "system"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "envVar": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": "string"
+              },
+              "missingLibs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "found",
+              "executablePath",
+              "source",
+              "missingLibs"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -5690,6 +5740,18 @@
           "default": null,
           "choices": null,
           "description": "Remotion project directory (default: current directory)"
+        },
+        {
+          "flags": "--browser-executable <path>",
+          "long": "--browser-executable",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "custom Chromium/Chrome headless binary path (or set BAYAAN_BROWSER_EXECUTABLE)"
         }
       ],
       "help": [
@@ -5698,14 +5760,15 @@
         "Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)",
         "",
         "Options:",
-        "  --out <file>        output .mov (prores) or .webm (vp9) path inside the project",
-        "  --codec <name>      overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)",
-        "  --composition <id>  composition id when the project registers several",
-        "  --from <seconds>    optional start time in seconds",
-        "  --to <seconds>      optional end time in seconds",
-        "  --entry <file>      Remotion entry point, relative to the project (default: \"src/index.ts\")",
-        "  --project <dir>     Remotion project directory (default: current directory)",
-        "  -h, --help          display help for command"
+        "  --out <file>                 output .mov (prores) or .webm (vp9) path inside the project",
+        "  --codec <name>               overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)",
+        "  --composition <id>           composition id when the project registers several",
+        "  --from <seconds>             optional start time in seconds",
+        "  --to <seconds>               optional end time in seconds",
+        "  --entry <file>               Remotion entry point, relative to the project (default: \"src/index.ts\")",
+        "  --project <dir>              Remotion project directory (default: current directory)",
+        "  --browser-executable <path>  custom Chromium/Chrome headless binary path (or set BAYAAN_BROWSER_EXECUTABLE)",
+        "  -h, --help                   display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5775,6 +5838,12 @@
               "count"
             ],
             "additionalProperties": false
+          },
+          "browserExecutable": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "warnings": {
             "type": "array",
