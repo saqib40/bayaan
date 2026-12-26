@@ -551,6 +551,10 @@ class Ops:
                         entry["quality"] = n.inputs["Quality"].default_value if "Quality" in n.inputs else getattr(n, "quality", None)
                     if n.bl_idname == "CompositorNodeSetAlpha":
                         entry["type"] = n.inputs["Type"].default_value if "Type" in n.inputs else getattr(n, "mode", None)
+                    if n.bl_idname in ("ShaderNodeMath", "CompositorNodeMath"):
+                        entry["operation"] = n.operation
+                        entry["use_clamp"] = n.use_clamp
+                        entry["arg1"] = n.inputs[1].default_value
                     nodes_summary.append(entry)
             lights = []
             curves = []
@@ -895,9 +899,19 @@ describe('Phase 7 — Blender craft: device-stage, title-3d, filmic-grade exposu
     expect(emissive.summary?.filmTransparent).toBe(true);
     const curves = emissive.summary?.curves as Array<{ space_character: number }>;
     expect(curves[0]?.space_character).toBeCloseTo(1.35, 3);
-    const emNodes = emissive.summary?.nodes as Array<{ id: string; type?: string }>;
+    const emNodes = emissive.summary?.nodes as Array<{ id: string; type?: string; operation?: string; use_clamp?: boolean; arg1?: number }>;
     expect(emNodes.find((n) => n.id === 'CompositorNodeGlare')?.type).toBe('Fog Glow');
     expect(emNodes.find((n) => n.id === 'CompositorNodeSetAlpha')?.type).toBe('Replace Alpha');
+    expect(emNodes.find((n) => n.id === 'ShaderNodeMath' && n.operation === 'SUBTRACT')).toMatchObject({
+      operation: 'SUBTRACT',
+      use_clamp: true,
+      arg1: 0.05,
+    });
+    expect(emNodes.find((n) => n.id === 'ShaderNodeMath' && n.operation === 'DIVIDE')).toMatchObject({
+      operation: 'DIVIDE',
+      use_clamp: true,
+      arg1: 0.95,
+    });
 
     // 2. title-3d metallic -> studio reflection cards invisible to camera rays, CPU fallback resets compute_device_type='NONE'.
     const metallic = await runDriver(
@@ -1043,5 +1057,15 @@ describe('Phase 7 — Blender craft: device-stage, title-3d, filmic-grade exposu
     expect(eeveeFallback.exitCode, eeveeFallback.stderr).toBe(0);
     expect(eeveeFallback.summary?.renderAttempts).toEqual(['BLENDER_EEVEE', 'CYCLES']);
     expect(eeveeFallback.summary?.engine).toBe('CYCLES');
+  });
+
+  it('includes a clamped Fog Glow alpha floor remap [0.05, 1.0] -> [0.0, 1.0] in BLENDER_VFX_DRIVER_SCRIPT', () => {
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_floor.operation = "SUBTRACT"');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_floor.use_clamp = True');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_floor.inputs[1].default_value = 0.05');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_norm.operation = "DIVIDE"');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_norm.use_clamp = True');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('glow_norm.inputs[1].default_value = 0.95');
+    expect(BLENDER_VFX_DRIVER_SCRIPT).toContain('nt.links.new(glow_norm.outputs["Value"], glow_alpha.inputs[0])');
   });
 });

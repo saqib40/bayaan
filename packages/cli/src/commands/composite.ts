@@ -609,7 +609,7 @@ export function buildCompositeFilterGraph(
 
   if (audioOutPad !== null && options.loudnormTargetLufs !== undefined) {
     chains.push(
-      `${audioOutPad}loudnorm=I=${options.loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]`,
+      `${audioOutPad}loudnorm=I=${options.loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:${edit.durationS},asetpts=PTS-STARTPTS[aout]`,
     );
     audioOutPad = '[aout]';
   }
@@ -877,7 +877,7 @@ export async function compositeEdit(
                 '-map', '0:v:0',
                 '-map', '0:a:0',
                 '-c:v', 'copy',
-                '-af', `loudnorm=I=${loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo`,
+                '-af', `loudnorm=I=${loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:${edit.durationS},asetpts=PTS-STARTPTS`,
                 '-c:a', 'aac',
                 '-b:a', '192k',
                 '-movflags', '+faststart',

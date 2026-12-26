@@ -354,7 +354,7 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
     expect(() => parseLoudnorm(Number.NaN)).toThrow(/--loudnorm must be a number between -30 and -5 LUFS/i);
   });
 
-  it('appends loudnorm=I=...:TP=-1.5:LRA=11,aresample=48000 in buildCompositeFilterGraph for clip and master audio', async () => {
+  it('appends loudnorm=I=...:TP=-1.5:LRA=11,aresample=48000 and atrim duration lock in buildCompositeFilterGraph for clip and master audio', async () => {
     const dir = await makeTempDir('bayaan-p7-graph-');
     const singleEdit = await resolveEditGraph(
       {
@@ -375,7 +375,7 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
       loudnormTargetLufs: -14,
     });
     expect(singleLn.filterComplex).toContain(
-      '[a0]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]',
+      '[a0]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:2,asetpts=PTS-STARTPTS[aout]',
     );
     expect(singleLn.audioOutPad).toBe('[aout]');
 
@@ -397,7 +397,7 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
       loudnormTargetLufs: -16,
     });
     expect(multiLn.filterComplex).toContain(
-      '[aout_pre];[aout_pre]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]',
+      '[aout_pre];[aout_pre]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:2.6,asetpts=PTS-STARTPTS[aout]',
     );
     expect(multiLn.audioOutPad).toBe('[aout]');
 
@@ -417,7 +417,7 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
       loudnormTargetLufs: -14,
     });
     expect(masterLn.filterComplex).toContain(
-      '[aout_pre];[aout_pre]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]',
+      '[aout_pre];[aout_pre]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:2,asetpts=PTS-STARTPTS[aout]',
     );
     expect(masterLn.audioOutPad).toBe('[aout]');
   });
@@ -481,6 +481,18 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
     expect(normLoudness.truePeakDbfs!).toBeLessThanOrEqual(-1.0);
     expect(normLoudness.warnings.filter((w) => /LUFS|peak|clipping/i.test(w))).toEqual([]);
 
+    const probeAudioDur = async (filePath: string) => {
+      const res = await tools.exec(tools.ffprobe, [
+        '-v', 'error', '-select_streams', 'a:0',
+        '-show_entries', 'stream=duration', '-of', 'default=nw=1:nk=1',
+        filePath,
+      ]);
+      expect(res.exitCode, res.stderr).toBe(0);
+      return Number(res.stdout.trim());
+    };
+    const normAudioDur = await probeAudioDur(path.join(dir, 'out-norm.mp4'));
+    expect(Math.abs(normAudioDur - 3.0)).toBeLessThanOrEqual(0.05);
+
     // With boolean loudnorm: true (defaults to -14 LUFS) and master audio override.
     const quietWav = path.join(dir, 'media', 'quiet-master.wav');
     await makeToneWav(quietWav, 3.5, 'volume=-3dB');
@@ -503,6 +515,8 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
     const masterLoudness = await measureAudioLoudness(tools, path.join(dir, 'out-master-norm.mp4'), 1);
     expect(masterLoudness.integratedLufs!).toBeGreaterThanOrEqual(-16);
     expect(masterLoudness.integratedLufs!).toBeLessThanOrEqual(-12);
+    const masterAudioDur = await probeAudioDur(path.join(dir, 'out-master-norm.mp4'));
+    expect(Math.abs(masterAudioDur - 3.0)).toBeLessThanOrEqual(0.05);
 
     // If MLT (`melt`) is available on this host, verify identical -14 LUFS normalization via --engine melt too!
     const melt = await detectMelt();
@@ -519,6 +533,8 @@ describe('Phase 7 — composite --loudnorm embedded & master audio normalization
       expect(meltLoudness.integratedLufs!).toBeGreaterThanOrEqual(-16);
       expect(meltLoudness.integratedLufs!).toBeLessThanOrEqual(-12);
       expect(meltLoudness.truePeakDbfs!).toBeLessThanOrEqual(-1.0);
+      const meltAudioDur = await probeAudioDur(path.join(dir, 'out-melt-norm.mp4'));
+      expect(Math.abs(meltAudioDur - 3.0)).toBeLessThanOrEqual(0.05);
     }
   });
 

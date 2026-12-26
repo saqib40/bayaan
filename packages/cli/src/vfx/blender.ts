@@ -461,11 +461,25 @@ def add_emissive_fog_glow_compositor(scene, transparent):
             nt.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
             nt.links.new(sep.outputs["Blue"], max_rgb.inputs[1])
 
+            # Smooth alpha floor clamp on linear glare tail: remap [0.05, 1.0] -> [0.0, 1.0]
+            # so faint wide-kernel Fog Glow scatter stays exact A=0 in far background and corners.
+            glow_floor = nt.nodes.new(math_id)
+            glow_floor.operation = "SUBTRACT"
+            glow_floor.use_clamp = True
+            nt.links.new(max_rgb.outputs["Value"], glow_floor.inputs[0])
+            glow_floor.inputs[1].default_value = 0.05
+
+            glow_norm = nt.nodes.new(math_id)
+            glow_norm.operation = "DIVIDE"
+            glow_norm.use_clamp = True
+            nt.links.new(glow_floor.outputs["Value"], glow_norm.inputs[0])
+            glow_norm.inputs[1].default_value = 0.95
+
             # Perceptual gamma lift on halo alpha (0 -> 0, 1 -> 1) so sRGB straight-alpha compositing matches opaque AgX Fog Glow radiance.
             glow_alpha = nt.nodes.new(math_id)
             glow_alpha.operation = "POWER"
             glow_alpha.use_clamp = True
-            nt.links.new(max_rgb.outputs["Value"], glow_alpha.inputs[0])
+            nt.links.new(glow_norm.outputs["Value"], glow_alpha.inputs[0])
             glow_alpha.inputs[1].default_value = 0.5
 
             alpha_union = nt.nodes.new(math_id)
