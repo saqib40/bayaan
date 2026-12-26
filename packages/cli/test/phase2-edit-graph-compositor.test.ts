@@ -249,9 +249,10 @@ export const scenes = [
     expect(xml).toContain('title="Demo &amp; &lt;Hero&gt; &quot;Cut&quot;"');
     expect(xml).toContain('<property name="length">84</property>'); // black_bg explicit length
     expect(xml).toContain('<tractor id="v1_tractor"');
+    expect(xml).toContain('<producer id="clip_0">');
     expect(xml).toContain('<property name="reverse">1</property>'); // B->A dissolve on clip 3
     expect(xml).toContain('<property name="mlt_service">mix</property>'); // native clip audio mixed!
-    expect(xml).toContain('<property name="rect">0 0 160 90 75%</property>');
+    expect(xml).toContain('<property name="rect">0 0 160 90 0.75</property>');
 
     // Verify buildMltXml relative paths mode
     const relXml = buildMltXml(ntscResolved, { relativePaths: true });
@@ -424,6 +425,7 @@ export const scenes = [
       },
     );
     expect(meltResult.engine).toBe('melt');
+    expect(seenMeltArgs).toContain('-profile');
     expect(seenMeltArgs).toContain('avformat');
     expect(seenMeltArgs.some((a) => a.startsWith('target='))).toBe(true);
     expect(seenMeltEnv?.QT_QPA_PLATFORM).toBe('offscreen');
