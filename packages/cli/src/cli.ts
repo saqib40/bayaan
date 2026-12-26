@@ -11,6 +11,7 @@ import { runAudit } from './commands/audit.js';
 import { DEFAULT_CHECK_FPS, DEFAULT_CHECK_TOP, DEFAULT_CHECK_WINDOW, runCheck, type CheckOptions } from './commands/check.js';
 import { runCompare } from './commands/compare.js';
 import { runComposite, type CompositeOptions } from './commands/composite.js';
+import { runCutout, type CutoutOptions } from './commands/cutout.js';
 import { DEFAULT_DIFF_FPS, runDiff, type DiffOptions } from './commands/diff.js';
 import { DEFAULT_CHECK_THRESHOLD, DEFAULT_DIFF_THRESHOLD, DEFAULT_WEIGHTS } from './diff/metrics.js';
 import { runDoctor } from './commands/doctor.js';
@@ -68,7 +69,7 @@ export function createProgram(): Command {
 
   program
     .command('doctor')
-    .description('Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability')
+    .description('Check Node, ffmpeg/ffprobe, Remotion, STT, NLE engines, and subject matting availability')
     .action(async (_options: unknown, command: Command) => {
       const output = outputFor(command);
       const exec = createExec();
@@ -339,6 +340,30 @@ export function createProgram(): Command {
     .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
     .action(async (input: string, options: GradeOptions, command: Command) => {
       process.exitCode = await runGrade(input, options, outputFor(command));
+    });
+
+  program
+    .command('cutout')
+    .description('Extract a full-range grayscale luma matte MP4 (chroma/luma keying, RVM ONNX, or BAYAAN_MATTE_CMD)')
+    .argument('<input>', 'input video file')
+    .requiredOption('--out <file>', 'output grayscale matte .mp4/.mov path inside the project')
+    .option('--backend <name>', 'matting backend: auto, chroma, luma, rvm, or custom', 'auto')
+    .option('--key-color <hex>', 'key color preset (green, blue) or hex (#00FF00 / 0x00FF00) for chroma keying')
+    .option('--similarity <value>', 'chroma color similarity threshold (>0 to 1)', '0.28')
+    .option('--blend <value>', 'chroma/luma edge softness blend (0 to 1)', '0.08')
+    .option('--luma-threshold <value>', 'luma keying threshold (0 to 1)', '0.1')
+    .option('--luma-tolerance <value>', 'luma keying tolerance (>0 to 1)', '0.1')
+    .option('--feather <px>', 'optional Gaussian edge feather radius in pixels (0-20)', '0')
+    .option('--invert', 'invert matte polarity (black=foreground, white=background)')
+    .option('--fg-out <file>', 'optional alpha foreground output (.mov ProRes 4444 or .webm VP9)')
+    .option('--despill <mode>', 'spill suppression for --fg-out: none, green, or blue', 'none')
+    .option('--downsample <ratio>', 'RVM ONNX downsample_ratio override (0.1-1.0, auto by resolution)')
+    .option('--crf <value>', 'H.264/VP9 CRF quality from 0 to 51 (lower is higher quality)', '14')
+    .option('--from <seconds>', 'optional trim start in seconds')
+    .option('--to <seconds>', 'optional trim end in seconds')
+    .option('--project <dir>', 'project directory (default: current directory)')
+    .action(async (input: string, options: CutoutOptions, command: Command) => {
+      process.exitCode = await runCutout(input, options, outputFor(command));
     });
 
   program

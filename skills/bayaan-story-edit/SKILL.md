@@ -88,12 +88,18 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
 
 1. **Audit BEFORE rendering:** Run `bayaan audit --json` to catch missing assets, EOF overflows, overlapping
    unmuted clips, or missing music/SFX licenses before paying full render time.
-2. **Hybrid compositing & NLE handoff (for 4K / footage-heavy edits):** Instead of pushing heavy raw 4K
-   camera footage through Chromium, render only your transparent HUD / captions with
+2. **Hybrid compositing, subject matting & NLE handoff (for 4K / footage-heavy edits):** Instead of pushing
+   heavy raw 4K camera footage through Chromium, render only your transparent HUD / captions with
    `bayaan render-overlay --out out/hud.mov --codec prores --json`, author `.bayaan/edit.json` referencing
    your `src/timeline.ts` scene IDs, and composite natively via `bayaan composite --out out/video.mp4 --json`
-   (or `--engine melt` when MLT is installed). Hand off to DaVinci Resolve or Kdenlive anytime with
-   `bayaan export otio --out out/timeline.otio` or `bayaan export mlt --out out/project.kdenlive`.
+   (or `--engine melt` when MLT is installed). For **text-behind-subject depth** (sandwich compositing),
+   extract a universal grayscale luma matte with `bayaan cutout media/speaker.mp4 --out out/speaker-matte.mp4`
+   (using RVM ONNX via `BAYAAN_RVM_MODEL`, `BAYAAN_MATTE_CMD`, `--backend chroma --key-color green`, or
+   `--backend luma`), then layer `[base clip] → [title/HUD overlay] → [speaker clip with fit: "cover" and matte: { src: "out/speaker-matte.mp4" }]`
+   in `.bayaan/edit.json` (note: `overlay.matte` uses FFmpeg `--engine auto`/`ffmpeg`; for `--engine melt`
+   or DaVinci Resolve / Kdenlive `.otio`/`.kdenlive` exports, pass `--fg-out out/speaker-fg.mov` to
+   `bayaan cutout` and reference that alpha `.mov` directly). Hand off to DaVinci Resolve or Kdenlive anytime
+   with `bayaan export otio --out out/timeline.otio` or `bayaan export mlt --out out/project.kdenlive`.
 3. Render your edit (and remux/verify AAC loudness with `bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`
    when delivering final audio). If the render has burned-in captions, verify caption sync post-render with
    `bayaan audit --check-captions out/master.mp4 --json`.

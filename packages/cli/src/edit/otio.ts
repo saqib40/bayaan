@@ -218,7 +218,18 @@ export function buildOtioTimeline(edit: ResolvedEdit, options: OtioExportOptions
             y: overlay.y,
             width: overlay.width ?? null,
             height: overlay.height ?? null,
+            fit: overlay.fit ?? null,
             opacity: overlay.opacity,
+            ...(overlay.matte
+              ? {
+                  matte: {
+                    src: targetUrl(overlay.matte.absSrc, overlay.matte.src, relativePaths),
+                    kind: overlay.matte.kind,
+                    inS: overlay.matte.inS,
+                    invert: overlay.matte.invert,
+                  },
+                }
+              : {}),
           },
         },
       });

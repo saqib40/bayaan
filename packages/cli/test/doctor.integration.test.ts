@@ -30,8 +30,15 @@ describe('bayaan doctor (built CLI)', () => {
     expect(report.ffmpeg.version).toMatch(/\d/);
     expect(Object.values(report.filters.required).every(Boolean)).toBe(true);
     expect(report.filters.optional).toHaveProperty('xfade');
+    expect(report.filters.optional.colorkey).toBe(true);
+    expect(report.filters.optional.lumakey).toBe(true);
+    expect(report.filters.optional.alphamerge).toBe(true);
+    expect(report.filters.optional.alphaextract).toBe(true);
+    expect(report.filters.optional.despill).toBe(true);
+    expect(report.filters.optional.scale2ref).toBe(true);
     expect(report.engines?.melt.found).toBe(false);
     expect(report.engines?.kdenlive.found).toBe(false);
+    expect(report.matting).toBeDefined();
     expect(result.stderr).toContain('warning: using bundled ffmpeg');
   });
 
@@ -43,6 +50,7 @@ describe('bayaan doctor (built CLI)', () => {
     for (const name of [
       'showinfo', 'tblend', 'signalstats', 'astats', 'ametadata', 'palettegen', 'paletteuse', 'ssim',
       'overlay', 'colorchannelmixer', 'concat', 'pad', 'acrossfade', 'anullsrc', 'apad', 'atrim', 'aformat', 'settb',
+      'colorkey', 'lumakey', 'alphamerge', 'alphaextract', 'despill', 'scale2ref', 'gblur', 'negate',
     ]) {
       expect(filters.has(name), name).toBe(true);
     }

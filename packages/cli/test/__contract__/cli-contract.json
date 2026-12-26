@@ -57,7 +57,8 @@
     "  -h, --help                     display help for command",
     "",
     "Commands:",
-    "  doctor                         Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
+    "  doctor                         Check Node, ffmpeg/ffprobe, Remotion, STT, NLE engines, and subject matting",
+    "                                 availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
     "  timeline                       Edit scene timing and linked audio",
     "  audio                          Profile tracks and build timeline-linked score and effects",
@@ -78,6 +79,8 @@
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
     "                                 step",
     "  grade [options] <input>        Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg",
+    "  cutout [options] <input>       Extract a full-range grayscale luma matte MP4 (chroma/luma keying, RVM ONNX, or",
+    "                                 BAYAAN_MATTE_CMD)",
     "  render-overlay [options]       Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha",
     "                                 channel)",
     "  composite [options]            Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via",
@@ -97,13 +100,13 @@
   "commands": [
     {
       "name": "doctor",
-      "description": "Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
+      "description": "Check Node, ffmpeg/ffprobe, Remotion, STT, NLE engines, and subject matting availability",
       "arguments": [],
       "options": [],
       "help": [
         "Usage: bayaan doctor [options]",
         "",
-        "Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
+        "Check Node, ffmpeg/ffprobe, Remotion, STT, NLE engines, and subject matting availability",
         "",
         "Options:",
         "  -h, --help  display help for command"
@@ -428,6 +431,46 @@
             "required": [
               "melt",
               "kdenlive"
+            ],
+            "additionalProperties": false
+          },
+          "matting": {
+            "type": "object",
+            "properties": {
+              "customCmdSet": {
+                "type": "boolean"
+              },
+              "customCmdError": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rvmModelPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rvmModelFound": {
+                "type": "boolean"
+              },
+              "pythonPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "onnxRuntimeReady": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "customCmdSet",
+              "rvmModelPath",
+              "rvmModelFound",
+              "pythonPath",
+              "onnxRuntimeReady"
             ],
             "additionalProperties": false
           }
@@ -5149,6 +5192,312 @@
       }
     },
     {
+      "name": "cutout",
+      "description": "Extract a full-range grayscale luma matte MP4 (chroma/luma keying, RVM ONNX, or BAYAAN_MATTE_CMD)",
+      "arguments": [
+        {
+          "name": "input",
+          "description": "input video file",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output grayscale matte .mp4/.mov path inside the project"
+        },
+        {
+          "flags": "--backend <name>",
+          "long": "--backend",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "auto",
+          "choices": null,
+          "description": "matting backend: auto, chroma, luma, rvm, or custom"
+        },
+        {
+          "flags": "--key-color <hex>",
+          "long": "--key-color",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "key color preset (green, blue) or hex (#00FF00 / 0x00FF00) for chroma keying"
+        },
+        {
+          "flags": "--similarity <value>",
+          "long": "--similarity",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.28",
+          "choices": null,
+          "description": "chroma color similarity threshold (>0 to 1)"
+        },
+        {
+          "flags": "--blend <value>",
+          "long": "--blend",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.08",
+          "choices": null,
+          "description": "chroma/luma edge softness blend (0 to 1)"
+        },
+        {
+          "flags": "--luma-threshold <value>",
+          "long": "--luma-threshold",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.1",
+          "choices": null,
+          "description": "luma keying threshold (0 to 1)"
+        },
+        {
+          "flags": "--luma-tolerance <value>",
+          "long": "--luma-tolerance",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0.1",
+          "choices": null,
+          "description": "luma keying tolerance (>0 to 1)"
+        },
+        {
+          "flags": "--feather <px>",
+          "long": "--feather",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "0",
+          "choices": null,
+          "description": "optional Gaussian edge feather radius in pixels (0-20)"
+        },
+        {
+          "flags": "--invert",
+          "long": "--invert",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "invert matte polarity (black=foreground, white=background)"
+        },
+        {
+          "flags": "--fg-out <file>",
+          "long": "--fg-out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional alpha foreground output (.mov ProRes 4444 or .webm VP9)"
+        },
+        {
+          "flags": "--despill <mode>",
+          "long": "--despill",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "none",
+          "choices": null,
+          "description": "spill suppression for --fg-out: none, green, or blue"
+        },
+        {
+          "flags": "--downsample <ratio>",
+          "long": "--downsample",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "RVM ONNX downsample_ratio override (0.1-1.0, auto by resolution)"
+        },
+        {
+          "flags": "--crf <value>",
+          "long": "--crf",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "14",
+          "choices": null,
+          "description": "H.264/VP9 CRF quality from 0 to 51 (lower is higher quality)"
+        },
+        {
+          "flags": "--from <seconds>",
+          "long": "--from",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional trim start in seconds"
+        },
+        {
+          "flags": "--to <seconds>",
+          "long": "--to",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional trim end in seconds"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan cutout [options] <input>",
+        "",
+        "Extract a full-range grayscale luma matte MP4 (chroma/luma keying, RVM ONNX, or BAYAAN_MATTE_CMD)",
+        "",
+        "Arguments:",
+        "  input                     input video file",
+        "",
+        "Options:",
+        "  --out <file>              output grayscale matte .mp4/.mov path inside the project",
+        "  --backend <name>          matting backend: auto, chroma, luma, rvm, or custom (default: \"auto\")",
+        "  --key-color <hex>         key color preset (green, blue) or hex (#00FF00 / 0x00FF00) for chroma keying",
+        "  --similarity <value>      chroma color similarity threshold (>0 to 1) (default: \"0.28\")",
+        "  --blend <value>           chroma/luma edge softness blend (0 to 1) (default: \"0.08\")",
+        "  --luma-threshold <value>  luma keying threshold (0 to 1) (default: \"0.1\")",
+        "  --luma-tolerance <value>  luma keying tolerance (>0 to 1) (default: \"0.1\")",
+        "  --feather <px>            optional Gaussian edge feather radius in pixels (0-20) (default: \"0\")",
+        "  --invert                  invert matte polarity (black=foreground, white=background)",
+        "  --fg-out <file>           optional alpha foreground output (.mov ProRes 4444 or .webm VP9)",
+        "  --despill <mode>          spill suppression for --fg-out: none, green, or blue (default: \"none\")",
+        "  --downsample <ratio>      RVM ONNX downsample_ratio override (0.1-1.0, auto by resolution)",
+        "  --crf <value>             H.264/VP9 CRF quality from 0 to 51 (lower is higher quality) (default: \"14\")",
+        "  --from <seconds>          optional trim start in seconds",
+        "  --to <seconds>            optional trim end in seconds",
+        "  --project <dir>           project directory (default: current directory)",
+        "  -h, --help                display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "chroma",
+              "luma",
+              "rvm",
+              "custom"
+            ]
+          },
+          "input": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "fgOut": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fps": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "range": {
+            "type": "string",
+            "const": "full"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "backend",
+          "input",
+          "out",
+          "fgOut",
+          "width",
+          "height",
+          "fps",
+          "duration",
+          "range",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "render-overlay",
       "description": "Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)",
       "arguments": [],
@@ -5595,6 +5944,12 @@
           "fps": {
             "type": "number"
           },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "format": {
             "type": "string",
             "const": "otio"
@@ -5708,6 +6063,12 @@
           },
           "fps": {
             "type": "number"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "format": {
             "type": "string",

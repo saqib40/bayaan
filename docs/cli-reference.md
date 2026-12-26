@@ -56,6 +56,9 @@ its result. Without `--json`, errors go to stderr as `bayaan: <message>`.
 | `BAYAAN_FFMPEG` | Path to the ffmpeg binary to use. Must exist and run, otherwise exit 2. |
 | `BAYAAN_FFPROBE` | Path to the ffprobe binary to use. Same rules. |
 | `BAYAAN_MELT` | Optional path to the Tier 1 MLT (`melt`) executable used by `bayaan composite --engine melt`. |
+| `BAYAAN_RVM_MODEL` | Optional path to an Apache-2.0 Robust Video Matting `.onnx` file used by `bayaan cutout --backend rvm` (or `auto`). |
+| `BAYAAN_PYTHON` | Optional path to the Python 3 executable (with `onnxruntime` + `numpy`) used by `bayaan cutout --backend rvm`. |
+| `BAYAAN_MATTE_CMD` | Optional custom matting command template (`{input}`, `{output}`, `{width}`, `{height}`, `{fps}`) executed without a shell by `bayaan cutout --backend custom` (or `auto`). |
 
 Without them, Bayaan uses a system ffmpeg/ffprobe on `PATH` that has the required filters, then the bundled
 binaries.
@@ -64,7 +67,7 @@ binaries.
 
 ## `bayaan doctor`
 
-Check Node, ffmpeg/ffprobe and Remotion availability.
+Check Node, ffmpeg/ffprobe, Remotion, STT, optional NLE engines, and Tier 2 subject matting availability.
 
 ```text
 bayaan doctor
@@ -72,13 +75,13 @@ bayaan doctor
 
 No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
 source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`,
-`drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`, `xfade`), optional Tier 1 external engines (`melt`,
-`kdenlive`), and whether Remotion is installed in the current directory (only needed later, for `new` projects and
-`render-range`). Reports optional `drawtext` availability (when absent, `zoom` and `inspect` fall back to built-in
-bitmap timestamp badges), grading filters for `bayaan grade`, and `xfade` for smooth transitions in `bayaan composite`.
+`drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`, `xfade`, `colorkey`, `lumakey`, `alphamerge`,
+`alphaextract`, `despill`, `scale2ref`), optional Tier 1 external engines (`melt`, `kdenlive`), optional Tier 2
+subject matting readiness (`BAYAAN_MATTE_CMD`, `BAYAAN_RVM_MODEL`, `python3` + `onnxruntime`/`numpy`), and whether
+Remotion is installed in the current directory (only needed later, for `new` projects and `render-range`).
 
 - Writes: nothing.
-- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion, stt?, engines? }`.
+- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion, stt?, engines?, matting? }`.
 - Exit: `0` when Node, ffmpeg and ffprobe are usable; `2` otherwise (the message says how to fix it).
 
 ```bash
@@ -571,6 +574,50 @@ bayaan grade out/video.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --cont
 bayaan grade out/video.mp4 --out out/graded.mp4 --lut looks/film.cube --intensity 0.75 --json
 ```
 
+## `bayaan cutout`
+
+Extract a universal full-range grayscale luma matte MP4 (`white` = foreground subject, `black` = transparent
+background) using Tier 0 keying (`chroma` / `luma`) or Tier 2 neural subject matting (Apache-2.0 Robust Video
+Matting ONNX via `BAYAAN_RVM_MODEL` or any external tool via `BAYAAN_MATTE_CMD`), and optionally export an
+alpha-channel ProRes 4444 `.mov` or VP9 `.webm` foreground cutout (`--fg-out`).
+
+```text
+bayaan cutout <input> --out <file> [--backend <auto|chroma|luma|rvm|custom>] [--key-color <hex>]
+              [--similarity <0-1>] [--blend <0-1>] [--luma-threshold <0-1>] [--luma-tolerance <0-1>]
+              [--feather <0-20>] [--invert] [--fg-out <file>] [--despill <none|green|blue>]
+              [--downsample <0.1-1>] [--crf <0-51>] [--from <seconds>] [--to <seconds>] [--project <dir>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `<input>` | | Input local video file |
+| `--out <file>` | | Output full-range grayscale matte `.mp4` / `.mov` path inside `--project` |
+| `--backend <name>` | `auto` | `auto` (`--key-color` → `chroma`, else `BAYAAN_MATTE_CMD` → `custom`, else `BAYAAN_RVM_MODEL` → `rvm`), `chroma`, `luma`, `rvm`, or `custom` |
+| `--key-color <hex>` | | Key color preset (`green`, `blue`) or 6-digit hex (`#00FF00`, `0x00FF00`) for `chroma` |
+| `--similarity <value>` | `0.28` | Chroma similarity threshold (`(0, 1]`) |
+| `--blend <value>` | `0.08` | Chroma/luma edge softness blend (`[0, 1]`) |
+| `--luma-threshold <value>` | `0.1` | Luma key brightness threshold (`[0, 1]`) |
+| `--luma-tolerance <value>` | `0.1` | Luma key tolerance (`(0, 1]`) |
+| `--feather <px>` | `0` | Optional Gaussian edge blur radius in pixels (`[0, 20]`) |
+| `--invert` | `false` | Invert matte polarity (`black` = foreground, `white` = background) |
+| `--fg-out <file>` | | Optional alpha foreground `.mov` (ProRes 4444) or `.webm` (VP9) generated via `alphamerge` |
+| `--despill <mode>` | `none` | Color spill suppression on `--fg-out`: `none`, `green`, or `blue` |
+| `--downsample <ratio>` | auto by resolution | RVM ONNX `downsample_ratio` override (`[0.1, 1]`) |
+| `--crf <value>` | `14` | H.264/VP9 output CRF quality (`0..51`) |
+| `--from <seconds>` / `--to <seconds>` | full clip | Optional trim window in seconds |
+| `--project <dir>` | current directory | Project directory |
+
+- **Environment variables (Tier 2 neural matting):**
+  - `BAYAAN_RVM_MODEL`: path to an Apache-2.0 Robust Video Matting `.onnx` file (`rvm_mobilenetv3_fp32.onnx` or `rvm_resnet50_fp32.onnx`), run via `python3` (or `BAYAAN_PYTHON`) with `onnxruntime` + `numpy` (no OpenCV required).
+  - `BAYAAN_MATTE_CMD`: custom matting command template executed safely without a shell; must include `{input}` and `{output}` placeholders (also supports `{width}`, `{height}`, `{fps}`).
+- `--json`: `{ ok, backend, input, out, fgOut, width, height, fps, duration, range, warnings }`.
+- Exit: `0`; `1` for invalid options/paths or processing failure; `2` when the requested matting backend or FFmpeg is unavailable.
+
+```bash
+bayaan cutout media/speaker.mp4 --out out/speaker-matte.mp4 --backend chroma --key-color green --fg-out out/speaker-fg.mov --despill green --json
+BAYAAN_RVM_MODEL=~/models/rvm_mobilenetv3_fp32.onnx bayaan cutout media/speaker.mp4 --out out/speaker-matte.mp4 --json
+```
+
 ## `bayaan render-overlay`
 
 Render a Remotion composition (or subrange) with a genuine alpha channel (`ProRes 4444` `.mov` or `VP9` `.webm`)
@@ -638,7 +685,7 @@ Example `.bayaan/edit.json`:
 ```
 
 - `clips[]`: project-relative `src`, `inS`, and one of `outS`, `durationS`, or `sceneId` (linked to `src/timeline.ts`). Optional `fit` (`cover` | `contain`), `volume` (`0..4`), `muted`, and `transitionIn` (`dissolve`, `fadeblack`, `wipeleft`, `wiperight`, `slideleft`, `slideright`).
-- `overlays[]`: transparent video (`kind: "video"`, ProRes 4444 `.mov` or VP9 `.webm` decoded with `libvpx-vp9`) or still PNG/WebP (`kind: "image"`), positioned via `atS` or `sceneId`, optional `durationS`, `x`, `y`, `width`, `height`, and `opacity` (`(0, 1]`).
+- `overlays[]`: transparent video (`kind: "video"`, ProRes 4444 `.mov` or VP9 `.webm` decoded with `libvpx-vp9`) or still PNG/WebP (`kind: "image"`), positioned via `atS` or `sceneId`, optional `durationS`, `x`, `y`, `width`, `height`, `fit` (`cover` | `contain`, for aligning resized/cropped footage in sandwich composites), `opacity` (`(0, 1]`), and optional grayscale luma `matte` (`{ src, kind?: "video" | "image", inS?, invert? }`) composited via `alphamerge` (enabling text-behind-subject sandwich layers when placing a Remotion title overlay between the base clip and the matted foreground clip). Note: `overlay.matte` requires `--engine auto` / `--engine ffmpeg` (fails fast under `--engine melt`); for `melt` or NLE timelines, pass `--fg-out out/fg.mov` to `bayaan cutout` and reference the alpha `.mov` directly.
 - Smooth `xfade` transitions automatically fall back to duration-matched hard cuts with a warning on FFmpeg builds lacking `xfade`.
 - `--json`: `{ ok, engine, edit, out, width, height, fps, duration, clips, overlays, hasAudio, warnings }`.
 - Exit: `0`; `1` for invalid edit graph/media or render failure; `2` when required engine (`ffmpeg`/`melt`) is missing.
@@ -663,7 +710,8 @@ bayaan export otio --out <file> [--edit <file>] [--project <dir>] [--relative-pa
 | `--project <dir>` | current directory | Project directory |
 | `--relative-paths` | `false` | Emit project-relative media paths instead of `file://` absolute URIs |
 
-- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps }`.
+- When overlays use grayscale luma `matte`, OTIO stores matte metadata under `metadata.bayaan.matte` and emits a warning recommending `--fg-out <fg.mov>` for automatic NLE transparency.
+- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps, warnings? }`.
 - Exit: `0`; `1` for invalid edit graph or output path.
 
 ```bash
@@ -685,7 +733,8 @@ bayaan export mlt --out <file> [--edit <file>] [--project <dir>] [--relative-pat
 | `--project <dir>` | current directory | Project directory |
 | `--relative-paths` | `false` | Emit project-relative media paths instead of absolute paths |
 
-- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps }`.
+- When overlays use grayscale luma `matte`, emits a warning because MLT/Kdenlive does not auto-bind track mattes (use `bayaan composite --engine ffmpeg` or `bayaan cutout --fg-out <fg.mov>` for portable alpha overlays).
+- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps, warnings? }`.
 - Exit: `0`; `1` for invalid edit graph or output path.
 
 ```bash

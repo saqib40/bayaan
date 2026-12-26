@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { checkRemotionVersions, versionMismatchSchema } from '../audit/remotion-versions.js';
 import { detectEngines, enginesReportSchema, type EngineDetectDeps } from '../engines/detect.js';
+import { detectMattingCapabilities, mattingReportSchema, type MattingDetectDeps } from '../matting/rvm.js';
 import { inspectSttReadiness, sttReadinessSchema } from '../stt/env.js';
 import { ExitCode, type ExitCodeValue } from '../errors.js';
 import {
@@ -42,6 +43,7 @@ export const doctorReportSchema = z.object({
   }),
   stt: sttReadinessSchema.optional(),
   engines: enginesReportSchema.optional(),
+  matting: mattingReportSchema.optional(),
 });
 
 export type DoctorReport = z.infer<typeof doctorReportSchema>;
@@ -52,6 +54,7 @@ export interface DoctorDeps {
   nodeVersion: string;
   resolve: Partial<ResolveDeps>;
   engineDetect?: Partial<EngineDetectDeps>;
+  mattingDetect?: Partial<MattingDetectDeps>;
 }
 
 async function inspectTool(tool: ToolName, deps: Partial<ResolveDeps>): Promise<ToolReport> {
@@ -93,10 +96,16 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
     ...(deps.resolve.env ? { env: deps.resolve.env } : {}),
     ...deps.engineDetect,
   };
-  const [ffmpeg, ffprobe, engines] = await Promise.all([
+  const mattingDeps: Partial<MattingDetectDeps> = {
+    ...(deps.resolve.exec ? { exec: deps.resolve.exec } : {}),
+    ...(deps.resolve.env ? { env: deps.resolve.env } : {}),
+    ...deps.mattingDetect,
+  };
+  const [ffmpeg, ffprobe, engines, matting] = await Promise.all([
     inspectTool('ffmpeg', deps.resolve),
     inspectTool('ffprobe', deps.resolve),
     detectEngines(engineDeps),
+    detectMattingCapabilities(mattingDeps),
   ]);
 
   const available: Record<string, boolean> = ffmpeg.path
@@ -121,6 +130,7 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
     },
     stt,
     engines,
+    matting,
   });
 }
 
@@ -166,6 +176,7 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
     output.info(`[${mark(ok)}] filter ${name} (required)`);
   }
   const gradeFilters = new Set(['lut3d', 'vignette', 'noise', 'eq', 'blend']);
+  const matteFilters = new Set(['colorkey', 'lumakey', 'alphamerge', 'alphaextract', 'despill', 'scale2ref']);
   for (const [name, ok] of Object.entries(report.filters.optional)) {
     const note =
       name === 'drawtext' && !ok
@@ -176,7 +187,9 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
           ? ' (optional — used by `bayaan grade`)'
           : name === 'xfade'
             ? ' (optional — smooth transitions in `bayaan composite`)'
-            : ' (optional)';
+            : matteFilters.has(name)
+              ? ' (optional — used by `bayaan cutout` / luma matte compositing)'
+              : ' (optional)';
     output.info(`[${ok ? 'ok ' : '-- '}] filter ${name}${note}`);
   }
   output.info(
@@ -213,6 +226,25 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
         ? `[ok ] kdenlive ${report.engines.kdenlive.version ?? ''} found (${report.engines.kdenlive.path})`.replace('  ', ' ')
         : '[-- ] kdenlive not found (optional GUI NLE for `.kdenlive` / `.otio` exports)',
     );
+  }
+  if (report.matting) {
+    output.info(
+      report.matting.customCmdSet
+        ? report.matting.customCmdError
+          ? `[-- ] BAYAAN_MATTE_CMD invalid (${report.matting.customCmdError})`
+          : '[ok ] BAYAAN_MATTE_CMD set (custom Tier 2 subject matting pipeline)'
+        : '[-- ] BAYAAN_MATTE_CMD unset (optional custom matting binary for `bayaan cutout`)',
+    );
+    const rvmLine = report.matting.rvmModelFound
+      ? report.matting.onnxRuntimeReady
+        ? `[ok ] RVM ONNX ready (${report.matting.rvmModelPath} via ${report.matting.pythonPath})`
+        : !report.matting.pythonPath
+          ? `[-- ] BAYAAN_RVM_MODEL found (${report.matting.rvmModelPath}) but Python 3 not found on PATH or BAYAAN_PYTHON`
+          : `[-- ] BAYAAN_RVM_MODEL found (${report.matting.rvmModelPath}) but onnxruntime/numpy not importable by ${report.matting.pythonPath}`
+      : report.matting.rvmModelPath
+        ? `[-- ] BAYAAN_RVM_MODEL invalid or not found (${report.matting.rvmModelPath}; must be an existing .onnx file)`
+        : '[-- ] BAYAAN_RVM_MODEL unset (optional Tier 2 neural matting via Robust Video Matting ONNX)';
+    output.info(rvmLine);
   }
   output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
   return exitCodeFor(report);
