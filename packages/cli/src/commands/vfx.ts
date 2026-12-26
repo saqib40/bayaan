@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -14,8 +14,11 @@ import type { Output } from '../output.js';
 import { assertNoSymlinkWithin, isWithin } from '../safety.js';
 import {
   BLENDER_VFX_DRIVER_SCRIPT,
+  VFX_DEVICE_FRAMINGS,
+  VFX_DEVICE_LIGHTINGS,
   VFX_PRESETS,
   VFX_PRESET_IDS,
+  VFX_TITLE_MATERIALS,
   buildBlenderArgs,
   parseBlenderMajorVersion,
   parseHexToLinearRgb,
@@ -42,7 +45,15 @@ export interface VfxRenderOptions {
   samples?: string;
   device?: string;
   look?: string;
+  draft?: boolean;
+  cache?: boolean;
   text?: string;
+  font?: string;
+  material?: string;
+  scale?: string;
+  yOffset?: string;
+  framing?: string;
+  lighting?: string;
   accent?: string;
   bg?: string;
   texture?: string;
@@ -85,6 +96,7 @@ export const vfxRenderResultSchema = z.object({
   frames: z.number().int(),
   duration: z.number(),
   hasAudio: z.boolean(),
+  cached: z.boolean().default(false),
   warnings: z.array(z.string()),
 });
 
@@ -243,6 +255,22 @@ function clampEven(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, even));
 }
 
+const ALLOWED_FONT_EXTS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
+
+async function computeVfxCacheKey(
+  payload: Record<string, unknown>,
+  filePaths: Array<string | undefined>,
+): Promise<string> {
+  const hash = createHash('sha256');
+  hash.update(JSON.stringify(payload));
+  for (const fp of filePaths) {
+    if (!fp) continue;
+    const st = await stat(fp);
+    hash.update(`\0${path.resolve(fp)}:${st.size}:${Math.trunc(st.mtimeMs)}`);
+  }
+  return hash.digest('hex').slice(0, 24);
+}
+
 /** Lists built-in Tier 3 Blender VFX presets and probes local Blender availability. */
 export async function listVfxPresets(overrides: Partial<VfxDeps> = {}): Promise<VfxPresetsResult> {
   const env = overrides.env ?? process.env;
@@ -347,6 +375,18 @@ export async function renderVfx(
     if (await isSameFile(userScriptPath, outPath)) throw new BayaanError('--out cannot overwrite --script.');
   }
 
+  let fontPath: string | undefined;
+  if (options.font !== undefined) {
+    const resolved = await resolveInputFile(options.font, deps.cwd, projectDir);
+    if (!resolved) throw new BayaanError(`Font file not found: ${options.font}`);
+    const fontExt = path.extname(resolved).toLowerCase();
+    if (!ALLOWED_FONT_EXTS.has(fontExt)) {
+      throw new BayaanError(`--font must be a .ttf, .otf, .woff, or .woff2 font file (got ${options.font}).`);
+    }
+    fontPath = resolved;
+    if (await isSameFile(fontPath, outPath)) throw new BayaanError('--out cannot overwrite --font.');
+  }
+
   let texturePath: string | undefined;
   if (options.texture !== undefined) {
     const resolved = await resolveInputFile(options.texture, deps.cwd, projectDir);
@@ -367,6 +407,8 @@ export async function renderVfx(
   }
 
   const engine = parseEnum(options.engine, '--engine', ['auto', 'eevee', 'cycles'] as const, 'auto');
+  const draft = Boolean(options.draft);
+  const useCache = Boolean(options.cache);
   // In --blend mode, omit samples/device/look unless explicitly requested so the .blend file's authored settings stay intact.
   const device =
     options.device !== undefined
@@ -380,19 +422,40 @@ export async function renderVfx(
       : mode === 'blend'
         ? undefined
         : 'agx';
+  const defaultSamples = draft ? 8 : 32;
   const samples =
     options.samples !== undefined
-      ? parseIntInRange(options.samples, '--samples', 32, 1, 4096)
+      ? parseIntInRange(options.samples, '--samples', defaultSamples, 1, 4096)
       : mode === 'blend'
-        ? undefined
-        : 32;
+        ? draft
+          ? 8
+          : undefined
+        : defaultSamples;
   const crf = parseIntInRange(options.crf, '--crf', 18, 0, 51);
   const timeoutMs = parseBlenderTimeoutMs(options.timeout, deps.env);
   const bloom = parseFloatInRange(options.bloom, '--bloom', 0.35, 0, 1);
   const dispersion = parseFloatInRange(options.dispersion, '--dispersion', 0.004, 0, 0.05);
   const vignette = parseFloatInRange(options.vignette, '--vignette', 0.2, 0, 1);
+  const material =
+    options.material !== undefined
+      ? parseEnum(options.material, '--material', VFX_TITLE_MATERIALS, 'metallic')
+      : undefined;
+  const textScale =
+    options.scale !== undefined ? parseFloatInRange(options.scale, '--scale', 1, 0.2, 3) : undefined;
+  const yOffset =
+    options.yOffset !== undefined ? parseFloatInRange(options.yOffset, '--y-offset', 0, -2, 2) : undefined;
+  const framing =
+    options.framing !== undefined
+      ? parseEnum(options.framing, '--framing', VFX_DEVICE_FRAMINGS, 'hero')
+      : undefined;
+  const lighting =
+    options.lighting !== undefined
+      ? parseEnum(options.lighting, '--lighting', VFX_DEVICE_LIGHTINGS, 'dark')
+      : undefined;
   const accentRgb = parseHexToLinearRgb(options.accent ?? '#38BDF8', '--accent');
-  const bgRgb = parseHexToLinearRgb(options.bg ?? '#090D16', '--bg');
+  const rawBg = options.bg ?? '#090D16';
+  const bgRgb = parseHexToLinearRgb(rawBg, '--bg');
+  const isDefaultBg = rawBg.trim().toUpperCase() === '#090D16';
 
   // Optional single-source-of-timing-truth sync from src/timeline.ts via --scene-id.
   let sceneFps: number | undefined;
@@ -509,6 +572,74 @@ export async function renderVfx(
   await mkdir(path.dirname(outPath), { recursive: true });
   const nonce = randomBytes(6).toString('hex');
   const stagedOut = path.join(path.dirname(outPath), `.bayaan-vfx-${process.pid}-${nonce}${outExt}`);
+
+  const baseJobPayload = {
+    mode,
+    ...(preset ? { preset } : {}),
+    width,
+    height,
+    fps,
+    ...(fpsRational ? { fpsRational } : {}),
+    frameStart,
+    frameEnd,
+    transparent,
+    engine,
+    ...(samples !== undefined ? { samples } : {}),
+    ...(device !== undefined ? { device } : {}),
+    ...(look !== undefined ? { look } : {}),
+    ...(draft ? { draft: true } : {}),
+    ...(options.text !== undefined ? { text: options.text } : {}),
+    ...(fontPath ? { fontPath } : {}),
+    ...(material !== undefined ? { material } : {}),
+    ...(textScale !== undefined ? { textScale } : {}),
+    ...(yOffset !== undefined ? { yOffset } : {}),
+    ...(framing !== undefined ? { framing } : {}),
+    ...(lighting !== undefined ? { lighting } : {}),
+    accentRgb,
+    ...(preset === 'device-stage' && (lighting === 'studio' || lighting === 'bright') && isDefaultBg ? {} : { bgRgb }),
+    ...(texturePath ? { texturePath } : {}),
+    ...(inputPath ? { inputPath } : {}),
+    bloom,
+    dispersion,
+    vignette,
+  };
+
+  let cacheFilePath: string | undefined;
+  if (useCache) {
+    const cacheDir = path.join(projectDir, '.bayaan', 'cache', 'vfx');
+    await assertNoSymlinkWithin(projectDir, cacheDir, 'write');
+    const driverHash = createHash('sha256').update(BLENDER_VFX_DRIVER_SCRIPT).digest('hex').slice(0, 16);
+    const cacheKey = await computeVfxCacheKey(
+      { driverHash, blenderVersion: blender.version, outExt, crf, job: baseJobPayload },
+      [blendPath, userScriptPath, texturePath, inputPath, fontPath],
+    );
+    cacheFilePath = path.join(cacheDir, `${cacheKey}${outExt}`);
+    await assertNoSymlinkWithin(projectDir, cacheFilePath, 'read');
+    const cachedStat = await stat(cacheFilePath).catch(() => null);
+    if (cachedStat?.isFile() && cachedStat.size > 0) {
+      await copyFile(cacheFilePath, stagedOut);
+      await rename(stagedOut, outPath);
+      const outInfo = await probeMedia(tools, outPath);
+      return vfxRenderResultSchema.parse({
+        ok: true,
+        mode,
+        preset,
+        blenderVersion: blender.version,
+        engine,
+        out: displayPath(outPath, deps.cwd),
+        transparent,
+        width: outInfo.width,
+        height: outInfo.height,
+        fps: outInfo.fps,
+        frames: frameEnd - frameStart + 1,
+        duration: outInfo.duration,
+        hasAudio: outInfo.audioStreams.length > 0,
+        cached: true,
+        warnings,
+      });
+    }
+  }
+
   const tempDir = await mkdtemp(path.join(tmpdir(), 'bayaan-vfx-'));
   const framesDir = path.join(tempDir, 'frames');
 
@@ -516,28 +647,8 @@ export async function renderVfx(
     await mkdir(framesDir, { recursive: true });
 
     const jobConfig = vfxJobConfigSchema.parse({
-      mode,
-      ...(preset ? { preset } : {}),
+      ...baseJobPayload,
       framesDir,
-      width,
-      height,
-      fps,
-      ...(fpsRational ? { fpsRational } : {}),
-      frameStart,
-      frameEnd,
-      transparent,
-      engine,
-      ...(samples !== undefined ? { samples } : {}),
-      ...(device !== undefined ? { device } : {}),
-      ...(look !== undefined ? { look } : {}),
-      ...(options.text !== undefined ? { text: options.text } : {}),
-      accentRgb,
-      bgRgb,
-      ...(texturePath ? { texturePath } : {}),
-      ...(inputPath ? { inputPath } : {}),
-      bloom,
-      dispersion,
-      vignette,
     });
 
     const configPath = path.join(tempDir, 'bayaan-vfx-config.json');
@@ -723,6 +834,17 @@ export async function renderVfx(
     await runFfmpeg(tools, ffmpegArgs, 'encoding Blender VFX frame sequence');
     await rename(stagedOut, outPath);
 
+    if (cacheFilePath) {
+      await mkdir(path.dirname(cacheFilePath), { recursive: true });
+      const stagedCache = path.join(path.dirname(cacheFilePath), `.bayaan-cache-${process.pid}-${nonce}${outExt}`);
+      try {
+        await copyFile(outPath, stagedCache);
+        await rename(stagedCache, cacheFilePath);
+      } catch {
+        await rm(stagedCache, { force: true }).catch(() => undefined);
+      }
+    }
+
     const outInfo = await probeMedia(tools, outPath);
     return vfxRenderResultSchema.parse({
       ok: true,
@@ -738,6 +860,7 @@ export async function renderVfx(
       frames: renderedPngs.length,
       duration: outInfo.duration,
       hasAudio: outInfo.audioStreams.length > 0,
+      cached: false,
       warnings,
     });
   } catch (error) {

@@ -30,7 +30,7 @@ export { createOutput, type Output } from './output.js';
 export { profileAudio, audioProfileSchema, type AudioProfile } from './audio/profile.js';
 export { searchMusic, searchSfx, musicSearchSchema, sfxSearchSchema, type MusicSearch } from './audio/search.js';
 export { isSampleSfxCue, renderSfx, renderSfxStem, sfxSchema, type SfxCue, type SampleSfxCue, type SynthSfxCue, type SampleLoader } from './audio/sfx.js';
-export { buildAudio, audioBuildSchema, audioConfigSchema } from './commands/audio-build.js';
+export { buildAudio, editGraphToAudioTimeline, audioBuildSchema, audioConfigSchema } from './commands/audio-build.js';
 export {
   gradeVideo,
   runGrade,
@@ -79,11 +79,14 @@ export {
   runCutout,
   normalizeKeyColor,
   buildKeyMatteFilter,
+  computeSubjectBboxFromGrayFrame,
+  cutoutSubjectBboxSchema,
   cutoutResultSchema,
   type CutoutBackend,
   type ResolvedCutoutBackend,
   type DespillMode,
   type CutoutOptions,
+  type CutoutSubjectBbox,
   type CutoutResult,
   type CutoutDeps,
 } from './commands/cutout.js';
@@ -103,6 +106,9 @@ export {
 export {
   VFX_PRESETS,
   VFX_PRESET_IDS,
+  VFX_TITLE_MATERIALS,
+  VFX_DEVICE_FRAMINGS,
+  VFX_DEVICE_LIGHTINGS,
   BLENDER_VFX_DRIVER_SCRIPT,
   vfxPresetInfoSchema,
   vfxJobConfigSchema,
@@ -110,6 +116,9 @@ export {
   parseBlenderMajorVersion,
   buildBlenderArgs,
   type VfxPresetId,
+  type VfxTitleMaterial,
+  type VfxDeviceFraming,
+  type VfxDeviceLighting,
   type VfxPresetInfo,
   type VfxJobConfig,
 } from './vfx/blender.js';
@@ -170,7 +179,12 @@ export {
   compositeEdit,
   runComposite,
   buildCompositeFilterGraph,
+  parseBeatsJson,
+  snapEditCutsToBeats,
+  snappedCutSchema,
   compositeResultSchema,
+  type BeatPoint,
+  type SnappedCut,
   type CompositeEngine,
   type CompositeOptions,
   type CompositeResult,

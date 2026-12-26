@@ -132,12 +132,13 @@ export function createProgram(): Command {
       for (const section of result.sections) output.info(`  ${section.start}–${section.end}s ${section.label} (${section.avgDb} dBFS)`);
     });
   audio.command('build')
-    .description('Compile score, SFX, dialogue and credits against src/timeline.ts')
-    .option('--project <dir>', 'Remotion project directory', '.')
+    .description('Compile score, SFX, dialogue and credits against src/timeline.ts or --edit .bayaan/edit.json')
+    .option('--project <dir>', 'project directory', '.')
     .option('--config <file>', 'project-relative JSON recipe', '.bayaan/audio.json')
-    .action(async (options: { project: string; config: string }, command: Command) => {
+    .option('--edit <file>', 'use an edit.json graph for timing instead of src/timeline.ts')
+    .action(async (options: { project: string; config: string; edit?: string }, command: Command) => {
       const output = outputFor(command);
-      const result = await buildAudio(options.config, options.project);
+      const result = await buildAudio(options.config, options.project, { edit: options.edit });
       output.result(result);
       output.info(`Built ${result.samples} samples at ${result.sampleRate} Hz → ${Object.values(result.files).join(', ')}`);
       if (result.measured) output.info(`  ${result.measured.integratedLufs} LUFS · ${result.measured.truePeakDbfs} dBTP`);
@@ -390,6 +391,8 @@ export function createProgram(): Command {
     .option('--project <dir>', 'project directory (default: current directory)')
     .option('--engine <name>', 'compositor backend: auto, ffmpeg, or melt', 'auto')
     .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
+    .option('--snap-beats <file>', 'optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats')
+    .option('--snap-tolerance <seconds>', 'maximum seconds to shift a cut when --snap-beats is set (default: 0.45)')
     .action(async (options: CompositeOptions, command: Command) => {
       process.exitCode = await runComposite(options, outputFor(command));
     });
@@ -450,7 +453,15 @@ export function createProgram(): Command {
     .option('--samples <count>', 'render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)')
     .option('--device <name>', 'Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless set)')
     .option('--look <name>', 'color management view transform: agx, filmic, or standard (preset default: agx, omitted in --blend mode unless set)')
+    .option('--draft', 'fast preview mode: adaptive sampling, capped Cycles bounces, and 8 default samples')
+    .option('--cache', 'reuse cached render output from .bayaan/cache/vfx/ when inputs and options match')
     .option('--text <label>', '3D title text for --preset title-3d', 'BAYAAN')
+    .option('--font <file>', 'custom .ttf/.otf/.woff font file for --preset title-3d')
+    .option('--material <preset>', 'surface material preset for title-3d: metallic, matte, emissive, or light')
+    .option('--scale <factor>', 'typography scale multiplier (0.2-3) for --preset title-3d')
+    .option('--y-offset <units>', 'vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)')
+    .option('--framing <mode>', 'camera framing preset for device-stage: hero, macro, or wide')
+    .option('--lighting <mode>', 'studio lighting preset for device-stage: dark, studio, or bright')
     .option('--accent <hex>', 'accent hex color (#RRGGBB) for 3D presets', '#38BDF8')
     .option('--bg <hex>', 'background hex color (#RRGGBB) when opaque', '#090D16')
     .option('--texture <file>', 'local image/video texture for --preset device-stage screen')

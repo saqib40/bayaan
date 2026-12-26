@@ -120,7 +120,8 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
   const clipPlans: ClipFramePlan[] = [];
   let cursorF = 0;
   edit.clips.forEach((clip, idx) => {
-    const inF = toFrames(clip.inS, edit.fps);
+    const speed = clip.speed ?? 1;
+    const inF = toFrames(clip.inS / speed, edit.fps);
     const durF = Math.max(1, toFrames(clip.durationS, edit.fps));
     const transInDurF = clip.transitionIn ? Math.max(1, toFrames(clip.transitionIn.durationS, edit.fps)) : 0;
     const startF = Math.max(0, cursorF - transInDurF);
@@ -138,7 +139,8 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
     let laneCursor = 0;
     for (const overlay of lane) {
       const pid = `overlay_${ovCounter++}`;
-      const inF = overlay.kind === 'image' ? 0 : toFrames(overlay.inS, edit.fps);
+      const ovSpeed = overlay.kind === 'image' ? 1 : (overlay.speed ?? 1);
+      const inF = overlay.kind === 'image' ? 0 : toFrames(overlay.inS / ovSpeed, edit.fps);
       const startF = Math.min(totalFrames - 1, Math.max(laneCursor, toFrames(overlay.atS, edit.fps)));
       const durF = Math.max(1, Math.min(totalFrames - startF, toFrames(overlay.durationS, edit.fps)));
       const endF = startF + durF - 1;
@@ -172,9 +174,12 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
 
   // Declare base clip producers (omit in/out here so <entry in/out> never double-seeks in MLT 7).
   for (const plan of clipPlans) {
+    const speed = plan.clip.speed ?? 1;
+    const isTimewarp = Math.abs(speed - 1) > 1e-4;
+    const resPath = mediaPath(plan.clip.absSrc, plan.clip.src);
     lines.push(`  <producer id="clip_${plan.idx}">`);
-    lines.push(`    <property name="resource">${mediaPath(plan.clip.absSrc, plan.clip.src)}</property>`);
-    lines.push('    <property name="mlt_service">avformat</property>');
+    lines.push(`    <property name="resource">${isTimewarp ? `${speed}:${resPath}` : resPath}</property>`);
+    lines.push(`    <property name="mlt_service">${isTimewarp ? 'timewarp' : 'avformat'}</property>`);
     if (edit.audio || plan.clip.muted || plan.clip.volume === 0) {
       lines.push('    <property name="audio_index">-1</property>');
     } else if (Math.abs(plan.clip.volume - 1) > 0.001) {
@@ -188,9 +193,14 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
   // Declare overlay producers.
   for (const lane of overlayLanePlans) {
     for (const plan of lane) {
+      const ovSpeed = plan.overlay.kind === 'video' ? (plan.overlay.speed ?? 1) : 1;
+      const isTimewarp = Math.abs(ovSpeed - 1) > 1e-4;
+      const resPath = mediaPath(plan.overlay.absSrc, plan.overlay.src);
       lines.push(`  <producer id="${plan.pid}">`);
-      lines.push(`    <property name="resource">${mediaPath(plan.overlay.absSrc, plan.overlay.src)}</property>`);
-      lines.push(`    <property name="mlt_service">${plan.overlay.kind === 'image' ? 'qimage' : 'avformat'}</property>`);
+      lines.push(`    <property name="resource">${isTimewarp ? `${ovSpeed}:${resPath}` : resPath}</property>`);
+      lines.push(
+        `    <property name="mlt_service">${plan.overlay.kind === 'image' ? 'qimage' : isTimewarp ? 'timewarp' : 'avformat'}</property>`,
+      );
       lines.push('    <property name="audio_index">-1</property>');
       if (plan.overlay.kind === 'image') {
         lines.push(`    <property name="length">${plan.durF}</property>`);

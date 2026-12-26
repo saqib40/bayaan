@@ -15,22 +15,31 @@ export const vfxPresetInfoSchema = z.object({
 
 export type VfxPresetInfo = z.infer<typeof vfxPresetInfoSchema>;
 
+export const VFX_TITLE_MATERIALS = ['metallic', 'matte', 'emissive', 'light'] as const;
+export type VfxTitleMaterial = (typeof VFX_TITLE_MATERIALS)[number];
+
+export const VFX_DEVICE_FRAMINGS = ['hero', 'macro', 'wide'] as const;
+export type VfxDeviceFraming = (typeof VFX_DEVICE_FRAMINGS)[number];
+
+export const VFX_DEVICE_LIGHTINGS = ['dark', 'studio', 'bright'] as const;
+export type VfxDeviceLighting = (typeof VFX_DEVICE_LIGHTINGS)[number];
+
 export const VFX_PRESETS: readonly VfxPresetInfo[] = [
   {
     id: 'title-3d',
     title: '3D Extruded Hero Title',
-    description: 'Beveled metallic 3D typography with 3-point studio area lighting, auto-fit framing, eased camera push-in, and AgX filmic tone mapping.',
+    description: 'Beveled 3D typography with custom font/material presets, 3-point studio area lighting, auto-fit framing, eased camera push-in, and AgX filmic tone mapping.',
     supportsTransparent: true,
     requiresInput: false,
-    parameters: ['--text', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples'],
+    parameters: ['--text', '--font', '--material', '--scale', '--y-offset', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples', '--draft', '--cache'],
   },
   {
     id: 'device-stage',
     title: '3D Studio Device Stage',
-    description: 'Dark-studio 3D display slab with subtle floor reflections, softbox lighting, eased dolly, and optional local image/video screen texture.',
+    description: 'Studio 3D display slab with configurable framing/lighting, floor reflections, eased dolly, and optional local image/video screen texture.',
     supportsTransparent: true,
     requiresInput: false,
-    parameters: ['--texture', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples'],
+    parameters: ['--texture', '--framing', '--lighting', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples', '--draft', '--cache'],
   },
   {
     id: 'filmic-grade',
@@ -38,7 +47,7 @@ export const VFX_PRESETS: readonly VfxPresetInfo[] = [
     description: 'Blender 4.x/5.x Compositor pass on an existing video: AgX/Filmic view transform, optical Fog Glow bloom, lens dispersion, and optical vignette.',
     supportsTransparent: false,
     requiresInput: true,
-    parameters: ['--input', '--bloom', '--dispersion', '--vignette', '--look'],
+    parameters: ['--input', '--bloom', '--dispersion', '--vignette', '--look', '--cache'],
   },
 ] as const;
 
@@ -57,7 +66,14 @@ export const vfxJobConfigSchema = z.object({
   samples: z.number().int().min(1).max(4096).optional(),
   device: z.enum(['auto', 'cpu', 'gpu']).optional(),
   look: z.enum(['agx', 'filmic', 'standard']).optional(),
+  draft: z.boolean().optional(),
   text: z.string().optional(),
+  fontPath: z.string().optional(),
+  material: z.enum(VFX_TITLE_MATERIALS).optional(),
+  textScale: z.number().min(0.2).max(3).optional(),
+  yOffset: z.number().min(-2).max(2).optional(),
+  framing: z.enum(VFX_DEVICE_FRAMINGS).optional(),
+  lighting: z.enum(VFX_DEVICE_LIGHTINGS).optional(),
   accentRgb: z.tuple([z.number(), z.number(), z.number()]).optional(),
   bgRgb: z.tuple([z.number(), z.number(), z.number()]).optional(),
   texturePath: z.string().optional(),
@@ -196,11 +212,22 @@ def enable_cycles_gpu(scene, require_gpu):
     return False
 
 
-def apply_samples_and_device(scene, samples, device):
+def apply_samples_and_device(scene, samples, device, draft=False):
     engine = scene.render.engine
     if engine == "CYCLES":
         if samples is not None:
             scene.cycles.samples = int(samples)
+        if draft:
+            if hasattr(scene.cycles, "use_adaptive_sampling"):
+                scene.cycles.use_adaptive_sampling = True
+            if hasattr(scene.cycles, "adaptive_threshold"):
+                scene.cycles.adaptive_threshold = 0.08
+            if hasattr(scene.cycles, "max_bounces"):
+                scene.cycles.max_bounces = 4
+            if hasattr(scene.cycles, "diffuse_bounces"):
+                scene.cycles.diffuse_bounces = 2
+            if hasattr(scene.cycles, "glossy_bounces"):
+                scene.cycles.glossy_bounces = 2
         if device == "gpu":
             enable_cycles_gpu(scene, require_gpu=True)
         elif device == "auto":
@@ -212,7 +239,7 @@ def apply_samples_and_device(scene, samples, device):
             scene.eevee.taa_render_samples = int(samples)
 
 
-def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu=False):
+def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu=False, draft=False):
     available = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
     if force_cycles_cpu and "CYCLES" in available:
         scene.render.engine = "CYCLES"
@@ -239,7 +266,7 @@ def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu
     scene.render.engine = engine
     if engine == "CYCLES":
         scene.cycles.use_denoising = True
-    apply_samples_and_device(scene, samples, device or "auto")
+    apply_samples_and_device(scene, samples, device or "auto", draft=draft)
 
 
 def set_color_management(scene, look):
@@ -404,10 +431,16 @@ def build_title_3d(scene, cfg):
     scene = bpy.context.scene
     accent = cfg.get("accentRgb") or [0.04, 0.50, 0.94]
     bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
+    material_preset = cfg.get("material") or "metallic"
+    text_scale = float(cfg.get("textScale") or 1.0)
+    y_offset = float(cfg.get("yOffset") or 0.0)
     setup_world(scene, bg_rgb, bool(cfg["transparent"]))
 
     font_curve = bpy.data.curves.new(type="FONT", name="BayaanHeroTitle")
     font_curve.body = cfg.get("text") or "BAYAAN"
+    font_path = cfg.get("fontPath")
+    if font_path and os.path.isfile(font_path) and hasattr(bpy.data, "fonts"):
+        font_curve.font = bpy.data.fonts.load(font_path, check_existing=True)
     font_curve.align_x = "CENTER"
     font_curve.align_y = "CENTER"
     font_curve.extrude = 0.14
@@ -417,15 +450,47 @@ def build_title_3d(scene, cfg):
     scene.collection.objects.link(font_obj)
     font_obj.rotation_euler = (math.radians(90), 0.0, 0.0)
     fit_object_to_camera_frustum(font_obj, cfg["width"], cfg["height"], cam_distance=4.6, lens=50.0)
+    if abs(text_scale - 1.0) > 1e-4:
+        cur = getattr(font_obj, "scale", (1.0, 1.0, 1.0))
+        font_obj.scale = (cur[0] * text_scale, cur[1] * text_scale, cur[2] * text_scale)
+    if abs(y_offset) > 1e-4:
+        font_obj.location = (0.0, 0.0, y_offset)
 
-    mat = bpy.data.materials.new(name="TitleMetallic")
+    mat = bpy.data.materials.new(name="TitleSurface")
     if bpy.app.version < (5, 0, 0):
         mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
-        bsdf.inputs["Metallic"].default_value = 0.85
-        bsdf.inputs["Roughness"].default_value = 0.22
+        if material_preset == "matte":
+            bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.05
+            bsdf.inputs["Roughness"].default_value = 0.55
+        elif material_preset == "emissive":
+            bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.15
+            bsdf.inputs["Roughness"].default_value = 0.30
+            if "Emission Color" in bsdf.inputs:
+                bsdf.inputs["Emission Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+            if "Emission Strength" in bsdf.inputs:
+                bsdf.inputs["Emission Strength"].default_value = 1.6
+        elif material_preset == "light":
+            lifted = (
+                min(1.0, accent[0] * 0.45 + 0.55),
+                min(1.0, accent[1] * 0.45 + 0.55),
+                min(1.0, accent[2] * 0.45 + 0.55),
+                1.0,
+            )
+            bsdf.inputs["Base Color"].default_value = lifted
+            bsdf.inputs["Metallic"].default_value = 0.35
+            bsdf.inputs["Roughness"].default_value = 0.24
+            if "Emission Color" in bsdf.inputs:
+                bsdf.inputs["Emission Color"].default_value = lifted
+            if "Emission Strength" in bsdf.inputs:
+                bsdf.inputs["Emission Strength"].default_value = 0.30
+        else:
+            bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.85
+            bsdf.inputs["Roughness"].default_value = 0.22
     font_obj.data.materials.append(mat)
 
     add_area_light(scene, "KeyLight", (-3.2, -3.5, 3.0), (52, 0, -40), 260.0, 3.5, (1.0, 0.98, 0.95))
@@ -449,7 +514,14 @@ def build_device_stage(scene, cfg):
     scene = bpy.context.scene
     accent = cfg.get("accentRgb") or [0.04, 0.50, 0.94]
     bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
-    setup_world(scene, bg_rgb, bool(cfg["transparent"]))
+    framing = cfg.get("framing") or "hero"
+    lighting = cfg.get("lighting") or "dark"
+    world_rgb = bg_rgb
+    if lighting == "bright" and cfg.get("bgRgb") is None:
+        world_rgb = [0.22, 0.24, 0.28]
+    elif lighting == "studio" and cfg.get("bgRgb") is None:
+        world_rgb = [0.025, 0.032, 0.048]
+    setup_world(scene, world_rgb, bool(cfg["transparent"]))
 
     # Studio floor (omitted when transparent so alpha stays clean).
     if not cfg["transparent"]:
@@ -460,10 +532,11 @@ def build_device_stage(scene, cfg):
             floor_mat.use_nodes = True
         bsdf = floor_mat.node_tree.nodes.get("Principled BSDF")
         if bsdf:
+            floor_mul = 2.0 if lighting == "bright" else (1.6 if lighting == "studio" else 1.4)
             bsdf.inputs["Base Color"].default_value = (
-                min(1.0, bg_rgb[0] * 1.4),
-                min(1.0, bg_rgb[1] * 1.4),
-                min(1.0, bg_rgb[2] * 1.4),
+                min(1.0, world_rgb[0] * floor_mul),
+                min(1.0, world_rgb[1] * floor_mul),
+                min(1.0, world_rgb[2] * floor_mul),
                 1.0,
             )
             bsdf.inputs["Roughness"].default_value = 0.25
@@ -484,8 +557,9 @@ def build_device_stage(scene, cfg):
         bezel_mat.use_nodes = True
     bsdf = bezel_mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = (0.03, 0.035, 0.045, 1.0)
-        bsdf.inputs["Metallic"].default_value = 0.9
+        bezel_color = (0.14, 0.15, 0.17, 1.0) if lighting == "bright" else (0.045, 0.052, 0.068, 1.0)
+        bsdf.inputs["Base Color"].default_value = bezel_color
+        bsdf.inputs["Metallic"].default_value = 0.88
         bsdf.inputs["Roughness"].default_value = 0.18
     bezel.data.materials.append(bezel_mat)
 
@@ -525,17 +599,35 @@ def build_device_stage(scene, cfg):
         emit.inputs["Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
     screen.data.materials.append(screen_mat)
 
-    add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 220.0, 4.0, (1.0, 1.0, 1.0))
-    add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 180.0, 2.5, tuple(accent))
+    if lighting == "bright":
+        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.8), (38, 0, 0), 520.0, 5.0, (1.0, 1.0, 1.0))
+        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 260.0, 3.0, tuple(accent))
+        add_area_light(scene, "FrontFill", (-3.2, -4.5, 0.8), (78, 0, -34), 240.0, 4.5, (0.95, 0.97, 1.0))
+    elif lighting == "studio":
+        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 360.0, 4.5, (1.0, 1.0, 1.0))
+        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 240.0, 2.8, tuple(accent))
+        add_area_light(scene, "FrontFill", (-3.0, -4.2, 0.5), (82, 0, -32), 130.0, 4.0, (0.85, 0.92, 1.0))
+    else:
+        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 260.0, 4.0, (1.0, 1.0, 1.0))
+        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 220.0, 2.5, tuple(accent))
+        add_area_light(scene, "FrontFill", (-2.8, -4.2, 0.4), (82, 0, -30), 65.0, 3.5, (0.78, 0.88, 1.0))
+
+    if framing == "macro":
+        start_loc, end_loc, lens = (-1.15, -5.2, 0.35), (0.35, -4.35, 0.12), 50.0
+    elif framing == "wide":
+        start_loc, end_loc, lens = (-1.65, -7.8, 0.65), (0.50, -7.0, 0.25), 40.0
+    else:
+        # "hero": full beveled 16:9 hardware slab cleanly framed with specular rim and zero edge crop.
+        start_loc, end_loc, lens = (-1.35, -6.3, 0.45), (0.40, -5.55, 0.18), 45.0
 
     add_animated_camera(
         scene,
-        (-1.15, -5.2, 0.35),
-        (0.35, -4.35, 0.12),
+        start_loc,
+        end_loc,
         cfg["frameStart"],
         cfg["frameEnd"],
         (0.0, 0.0, 0.0),
-        lens=45.0,
+        lens=lens,
     )
     return scene
 
@@ -659,12 +751,13 @@ def main():
 
     if mode == "preset":
         preset = cfg.get("preset")
+        is_draft = bool(cfg.get("draft"))
         if preset == "title-3d":
             scene = build_title_3d(scene, cfg)
-            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"))
+            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
         elif preset == "device-stage":
             scene = build_device_stage(scene, cfg)
-            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"))
+            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
         elif preset == "filmic-grade":
             scene = build_filmic_grade(scene, cfg)
             set_render_engine(scene, "cycles", 1, "cpu", force_cycles_cpu=True)
@@ -672,10 +765,11 @@ def main():
             raise RuntimeError(f"Unknown preset: {preset}")
         set_color_management(scene, cfg.get("look") or "agx")
     elif mode == "blend":
+        is_draft = bool(cfg.get("draft"))
         if cfg["engine"] != "auto":
-            set_render_engine(scene, cfg["engine"], cfg.get("samples"), cfg.get("device"))
-        elif cfg.get("samples") is not None or cfg.get("device") is not None:
-            apply_samples_and_device(scene, cfg.get("samples"), cfg.get("device"))
+            set_render_engine(scene, cfg["engine"], cfg.get("samples"), cfg.get("device"), draft=is_draft)
+        elif cfg.get("samples") is not None or cfg.get("device") is not None or is_draft:
+            apply_samples_and_device(scene, cfg.get("samples"), cfg.get("device"), draft=is_draft)
         if cfg.get("look"):
             set_color_management(scene, cfg["look"])
     else:
