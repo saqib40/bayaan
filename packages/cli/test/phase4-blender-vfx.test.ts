@@ -203,10 +203,21 @@ LONG_TEXT_DIM = float(os.environ.get("MOCK_FONT_WIDTH", "12.0"))
 LONG_TEXT_HEIGHT = float(os.environ.get("MOCK_FONT_HEIGHT", "1.5"))
 
 class Socket:
-    def __init__(self, name, stype="VALUE", default=0.0):
+    def __init__(self, name, stype="VALUE", default=0.0, allowed=None):
         self.name = name
         self.type = stype
-        self.default_value = default
+        self._allowed = allowed
+        self._default_value = default
+
+    @property
+    def default_value(self):
+        return self._default_value
+
+    @default_value.setter
+    def default_value(self, value):
+        if self._allowed is not None and value not in self._allowed:
+            raise TypeError(f'bpy_struct: item.attr = val: enum "{value}" not found in {self._allowed}')
+        self._default_value = value
 
 class SocketList:
     def __init__(self, sockets):
@@ -258,7 +269,11 @@ class Node:
             self.outputs = SocketList([Socket("Image", "RGBA")])
         elif bl_idname == "CompositorNodeScale":
             if IS_V5:
-                self.inputs = SocketList([Socket("Image", "RGBA"), Socket("Type", "STRING"), Socket("Frame Type", "STRING")])
+                self.inputs = SocketList([
+                    Socket("Image", "RGBA"),
+                    Socket("Type", "MENU", "Relative", ("Relative", "Absolute", "Scene Size", "Render Size")),
+                    Socket("Frame Type", "MENU", "Stretch", ("Stretch", "Fit", "Crop")),
+                ])
             else:
                 self.space = "RELATIVE"
                 self.frame_method = "STRETCH"
@@ -268,8 +283,8 @@ class Node:
             if IS_V5:
                 self.inputs = SocketList([
                     Socket("Image", "RGBA"),
-                    Socket("Type", "STRING"),
-                    Socket("Quality", "STRING"),
+                    Socket("Type", "MENU", "Fog Glow", ("Bloom", "Ghosts", "Streaks", "Fog Glow", "Simple Star", "Sun Beams", "Kernel")),
+                    Socket("Quality", "MENU", "Medium", ("High", "Medium", "Low")),
                     Socket("Strength", "VALUE"),
                     Socket("Threshold", "VALUE"),
                 ])

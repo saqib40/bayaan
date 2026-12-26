@@ -178,6 +178,18 @@ async function isSameFile(a: string, b: string): Promise<boolean> {
   }
 }
 
+async function resolveInputFile(raw: string, cwd: string, projectDir: string): Promise<string | null> {
+  const fromCwd = path.resolve(cwd, raw);
+  const sCwd = await stat(fromCwd).catch(() => null);
+  if (sCwd?.isFile()) return fromCwd;
+  if (!path.isAbsolute(raw) && path.resolve(projectDir) !== path.resolve(cwd)) {
+    const fromProject = path.resolve(projectDir, raw);
+    const sProject = await stat(fromProject).catch(() => null);
+    if (sProject?.isFile()) return fromProject;
+  }
+  return null;
+}
+
 async function probeDisplayMeta(
   ffprobePath: string,
   exec: ExecFn,
@@ -311,9 +323,9 @@ export async function renderVfx(
   // Validate optional file inputs upfront.
   let blendPath: string | undefined;
   if (options.blend !== undefined) {
-    blendPath = path.resolve(deps.cwd, options.blend);
-    const s = await stat(blendPath).catch(() => null);
-    if (!s?.isFile()) throw new BayaanError(`Blend file not found: ${options.blend}`);
+    const resolved = await resolveInputFile(options.blend, deps.cwd, projectDir);
+    if (!resolved) throw new BayaanError(`Blend file not found: ${options.blend}`);
+    blendPath = resolved;
     if (path.extname(blendPath).toLowerCase() !== '.blend') {
       throw new BayaanError(`--blend must point to a .blend file (got ${options.blend}).`);
     }
@@ -337,9 +349,9 @@ export async function renderVfx(
 
   let texturePath: string | undefined;
   if (options.texture !== undefined) {
-    texturePath = path.resolve(deps.cwd, options.texture);
-    const s = await stat(texturePath).catch(() => null);
-    if (!s?.isFile()) throw new BayaanError(`Texture file not found: ${options.texture}`);
+    const resolved = await resolveInputFile(options.texture, deps.cwd, projectDir);
+    if (!resolved) throw new BayaanError(`Texture file not found: ${options.texture}`);
+    texturePath = resolved;
     if (await isSameFile(texturePath, outPath)) throw new BayaanError('--out cannot overwrite --texture.');
   }
 
@@ -348,9 +360,9 @@ export async function renderVfx(
     throw new BayaanError('`--preset filmic-grade` requires `--input <video>` to composite through Blender.');
   }
   if (options.input !== undefined) {
-    inputPath = path.resolve(deps.cwd, options.input);
-    const s = await stat(inputPath).catch(() => null);
-    if (!s?.isFile()) throw new BayaanError(`Input video not found: ${options.input}`);
+    const resolved = await resolveInputFile(options.input, deps.cwd, projectDir);
+    if (!resolved) throw new BayaanError(`Input video not found: ${options.input}`);
+    inputPath = resolved;
     if (await isSameFile(inputPath, outPath)) throw new BayaanError('--out cannot overwrite --input.');
   }
 

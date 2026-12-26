@@ -157,8 +157,16 @@ def has_linux_gpu_display():
 
 def set_prop_or_socket(node, prop, socket_name, value):
     if socket_name and hasattr(node, "inputs") and socket_name in node.inputs:
-        node.inputs[socket_name].default_value = value
-        return True
+        sock = node.inputs[socket_name]
+        try:
+            sock.default_value = value
+            return True
+        except TypeError:
+            if isinstance(value, str):
+                # Blender 5.0+ MENU sockets use Title Case identifiers (e.g. "Render Size", "Fog Glow", "High").
+                sock.default_value = value.replace("_", " ").title()
+                return True
+            raise
     if prop and hasattr(node, prop):
         setattr(node, prop, value)
         return True
