@@ -77,6 +77,31 @@ interface OverlayFramePlan {
 }
 
 /**
+ * Generates an MLT CLI profile file so `melt -profile <file>` renders at the exact edit
+ * dimensions, frame rate, and BT.709 colorspace instead of falling back to `dv_pal` (720x576).
+ */
+export function buildMltProfile(edit: ResolvedEdit): string {
+  const { num: fpsNum, den: fpsDen } = fpsFraction(edit.fps);
+  const ratioDiv = gcd(edit.width, edit.height);
+  const darNum = edit.width / ratioDiv;
+  const darDen = edit.height / ratioDiv;
+  return [
+    `description=Bayaan ${edit.width}x${edit.height} ${edit.fps}fps`,
+    `frame_rate_num=${fpsNum}`,
+    `frame_rate_den=${fpsDen}`,
+    `width=${edit.width}`,
+    `height=${edit.height}`,
+    'progressive=1',
+    'sample_aspect_num=1',
+    'sample_aspect_den=1',
+    `display_aspect_num=${darNum}`,
+    `display_aspect_den=${darDen}`,
+    'colorspace=709',
+    '',
+  ].join('\n');
+}
+
+/**
  * Generates a valid MLT 7+ XML document (renderable headless via `melt` and openable in Kdenlive).
  * - Wraps A/B base tracks inside a dedicated `v1_tractor` so `luma` dissolves (including B→A `reverse=1`)
  *   and non-overlapping B-track `qtblend` intervals compose cleanly without overwriting dissolves.
@@ -145,9 +170,9 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
     '  </producer>',
   ];
 
-  // Declare base clip producers.
+  // Declare base clip producers (omit in/out here so <entry in/out> never double-seeks in MLT 7).
   for (const plan of clipPlans) {
-    lines.push(`  <producer id="clip_${plan.idx}" in="${plan.inF}" out="${plan.outF}">`);
+    lines.push(`  <producer id="clip_${plan.idx}">`);
     lines.push(`    <property name="resource">${mediaPath(plan.clip.absSrc, plan.clip.src)}</property>`);
     lines.push('    <property name="mlt_service">avformat</property>');
     if (edit.audio || plan.clip.muted || plan.clip.volume === 0) {
@@ -163,7 +188,7 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
   // Declare overlay producers.
   for (const lane of overlayLanePlans) {
     for (const plan of lane) {
-      lines.push(`  <producer id="${plan.pid}" in="${plan.inF}" out="${plan.outF}">`);
+      lines.push(`  <producer id="${plan.pid}">`);
       lines.push(`    <property name="resource">${mediaPath(plan.overlay.absSrc, plan.overlay.src)}</property>`);
       lines.push(`    <property name="mlt_service">${plan.overlay.kind === 'image' ? 'qimage' : 'avformat'}</property>`);
       lines.push('    <property name="audio_index">-1</property>');
@@ -176,9 +201,7 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
 
   // Optional master audio producer.
   if (edit.audio) {
-    const inF = toFrames(edit.audio.inS, edit.fps);
-    const outF = inF + totalFrames - 1;
-    lines.push(`  <producer id="master_audio" in="${inF}" out="${outF}">`);
+    lines.push('  <producer id="master_audio">');
     lines.push(`    <property name="resource">${mediaPath(edit.audio.absSrc, edit.audio.src)}</property>`);
     lines.push('    <property name="mlt_service">avformat</property>');
     lines.push('    <property name="video_index">-1</property>');
@@ -340,7 +363,8 @@ export function buildMltXml(edit: ResolvedEdit, options: MltExportOptions = {}):
       const ov = plan.overlay;
       const w = ov.width ?? edit.width;
       const h = ov.height ?? edit.height;
-      const rect = `${ov.x} ${ov.y} ${w} ${h} ${Math.round(ov.opacity * 100)}%`;
+      const opacity = Number(ov.opacity.toFixed(4));
+      const rect = `${ov.x} ${ov.y} ${w} ${h} ${opacity}`;
       lines.push(`    <transition in="${plan.startF}" out="${plan.endF}">`);
       lines.push('      <property name="a_track">0</property>');
       lines.push(`      <property name="b_track">${track}</property>`);
