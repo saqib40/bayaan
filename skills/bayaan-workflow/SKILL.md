@@ -41,8 +41,8 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 - **Raw multi-track prep:** `bayaan tracks <files...>` profiles silent/duplicate/distinct audio streams; `bayaan sync --master <file> <targets...>` computes offsets onto the master clock; `bayaan inspect <video> --fast-seek --step 120` scans multi-hour footage quickly.
 - **Audio & transcripts:** `bayaan transcribe <input> --word-timestamps` extracts compact searchable `.json`/`.md` transcripts with word-level timing (use transcripts for long-file search, exact timestamps, sync anchors, and caption QA; use native audio reading only on short 5–30 s clips for tone, delivery, and music feel).
 - **Multi-ref benchmarking & original story edits:** `bayaan compare` summarizes cuts, avg shot length, BPM, silences, and palette across analyzed references; `bayaan new <dir> --blank` scaffolds an original edit (follow the `bayaan-story-edit` skill for creator hooks, Grandma Test, visual depth, real Foley SFX, and filmic grading).
-- **Hybrid compositing, subject matting & NLE export:** For footage-heavy 4K cuts, render alpha-channel graphics with `bayaan render-overlay --out out/hud.mov`, extract grayscale luma mattes for FFmpeg text-behind-subject sandwiching with `bayaan cutout <input> --out out/matte.mp4` (RVM ONNX / `BAYAAN_MATTE_CMD` / chroma / luma; add `--fg-out out/fg.mov` for portable alpha in `melt` or NLEs), composite native footage + transitions + matted/alpha overlays via `bayaan composite --out out/video.mp4` (`--engine ffmpeg` or `--engine melt`), and export one-way timelines via `bayaan export otio` (Resolve/Kdenlive/Premiere/FCP) or `bayaan export mlt` (Kdenlive/MLT).
-- **Tier 3 Blender 3D VFX & filmic compositor (optional):** When `bayaan doctor` reports Blender 4.2+/5.x (or `BAYAAN_BLENDER` is configured), run `bayaan vfx presets --json` and `bayaan vfx render` (`--preset title-3d`, `device-stage`, `filmic-grade`, `--blend`, or `--script`) to render AgX 3D hero shots or transparent ProRes 4444 (`.mov`) / VP9 (`.webm`) overlays synced to `--scene-id`.
+- **Hybrid compositing, beat-snapping, subject matting & NLE export:** For footage-heavy 4K cuts, render alpha-channel graphics with `bayaan render-overlay --out out/hud.mov` (if headless Chromium needs a custom binary or Linux libs, check `bayaan doctor` and set `BAYAAN_BROWSER_EXECUTABLE` or `--browser-executable <path>`). Extract beat maps from any local music/video with `bayaan beats <media> --out .bayaan/beats.json`, then pass the same `--snap-beats .bayaan/beats.json` to both `bayaan audio build --edit .bayaan/edit.json --snap-beats .bayaan/beats.json` and `bayaan composite --out out/video.mp4 --snap-beats .bayaan/beats.json` (add `--loudnorm -14` for footage-first dialogue normalization). For text-behind-subject depth, run `bayaan cutout <input> --out out/matte.mp4 --backend rvm --json` (or `BAYAAN_MATTE_CMD` / chroma / luma) to get both the grayscale luma matte and multi-frame `subjectBbox` placement hints (`suggestedBlenderYOffset`, `suggestedScale`, `suggestedTracking`, `safeZone`); `overlay.matte` works natively on both `--engine ffmpeg` and `--engine melt` with exact integer frame parity. Export one-way NLE timelines via `bayaan export otio --out out/timeline.otio --bake-mattes` (pre-bakes ProRes 4444 alpha `.mov` for Resolve/Premiere/FCP/Kdenlive) or `bayaan export mlt` (native MLT matte tractors).
+- **Tier 3 Blender 3D VFX & filmic compositor (optional):** When `bayaan doctor` reports Blender 4.2+/5.x (or `BAYAAN_BLENDER` is configured), run `bayaan vfx presets --json` and `bayaan vfx render` with `--draft --cache` while iterating (drop `--draft` for final). Use `--preset title-3d --material light` (or `emissive` for optical Fog Glow; `.mov` auto-enables ProRes 4444 alpha unless `--no-transparent`), `--preset device-stage --framing hero --lighting studio` (`hero`/`macro`/`wide`, `dark`/`studio`/`bright`), or `--preset filmic-grade --exposure 0.25 --bloom 0.4 --cache` (or `--blend`/`--script`, synced via `--scene-id`).
 - **Capability-based engine routing:** Run `bayaan route --json` (or `bayaan route <intent> --json` for `motion-graphics`, `footage-edit`, `text-behind-subject`, `hero-3d`, `filmic-finish`, or `nle-handoff`) to pick the highest-fidelity locally installed tier and graceful fallback automatically before starting a render.
 - **Pre-render gate, grading & fast polish:** run `bayaan audit` before full renders to catch missing assets, EOF overflows, duplicate clips, overlapping unmuted audio, and Remotion version drift. Use `bayaan grade` for 3D `.cube` LUT, vignette, and luma grain passes, `bayaan remux-audio` for audio-only tweaks, and `bayaan patch` for single frame-range edits.
 
@@ -51,8 +51,9 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 1. Start with approved local music and Foley/SFX. Only if asked to search online, use
    `bayaan music search "piano" --json` or `bayaan sfx search "whoosh" --json`
    (Openverse metadata only). Verify rights at the source. Never invent credits or reuse reference audio.
-2. Run `bayaan audio profile work/music/theme.wav --window 5 --json`. Use `curve` and `sections` to
-   choose source offsets, then listen around cuts. Save `.bayaan/audio.json`, substituting real IDs
+2. Run `bayaan audio profile work/music/theme.wav --window 5 --json` to pick section offsets, and
+   `bayaan beats work/music/theme.wav --out .bayaan/beats.json --json` when beat-snapping an `edit.json` cut.
+   Listen around cuts and save `.bayaan/audio.json`, substituting real IDs
    (use real WAV/FLAC sample cues via `src` for Foley/SFX, or built-in synth hits):
 
 ```json
@@ -66,8 +67,10 @@ the official `remotion-best-practices` skill. If it is not installed, install it
 3. Add `music.license` with verified `title`, `artist`, `sourceUrl`, `license` and `creditLine`.
    Map other scenes by ID; gaps are silent. For voice stems aligned to frame zero under `public/audio/`,
    add `"ducking": {"under": ["vo_*"], "amountDb": -6}`. This includes the voices in the mix.
-4. Run `bayaan audio build --json` when the recipe or sources change. Ripple and roll edits rebuild it
-   automatically. Check `warnings`, `measured` and
+4. Run `bayaan audio build --json` when the recipe or sources change (or
+   `bayaan audio build --edit .bayaan/edit.json --snap-beats .bayaan/beats.json --json` for footage-first
+   `edit.json` cuts so music/SFX cues lock to the exact same snapped cuts — including dissolves — as
+   `bayaan composite --snap-beats`). Ripple and roll edits rebuild Remotion audio automatically. Check `warnings`, `measured` and
    `.bayaan/CREDITS.md`. Replace the timing guide with `<Audio src={staticFile("audio/mix.wav")} />`;
    remove duplicate voices and stems. Run `bayaan audit --json` and resolve license warnings.
 5. If only audio changed, use `bayaan remux-audio --video out/video.mp4 --audio public/audio/mix.wav --out out/final.mp4 --loudnorm -14 --true-peak -1 --json`.

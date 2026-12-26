@@ -52,7 +52,8 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
   CC0/CC-BY tracks via `bayaan music search "cinematic" --json` and Foley/SFX via
   `bayaan sfx search "whoosh" --json` (use 1–2 broad keywords on Openverse).
 - Profile candidate music tracks with `bayaan audio profile <music> --json` to pick real drops, builds, and
-  breakdown `srcStart` timestamps before editing `.bayaan/audio.json`.
+  breakdown `srcStart` timestamps, and run `bayaan beats <music> --out .bayaan/beats.json --json` to extract a
+  standalone beat map for beat-snapped `edit.json` cuts (works on any local audio or video file).
 - Prefer real WAV/FLAC sample cues (`src`) with subtle stereo panning (`pan`) and verified `license` metadata
   in `.bayaan/audio.json`, plus `ducking` under dialogue stems:
 
@@ -81,44 +82,52 @@ Before scaffolding or cutting, write `.bayaan/brief.md` answering three mandator
 }
 ```
 
-- Build the mastered stems (`public/audio/mix.wav`) with `bayaan audio build --json`, which updates
-  `.bayaan/audio-licenses.json` and `.bayaan/CREDITS.md` automatically.
+- Build the mastered stems (`public/audio/mix.wav`) with `bayaan audio build --json` (or for footage-first
+  `.bayaan/edit.json` cuts, run `bayaan audio build --edit .bayaan/edit.json --snap-beats .bayaan/beats.json --json`
+  using the exact same `beats.json` you pass to `bayaan composite --snap-beats` so SFX and score cues stay locked
+  across both hard cuts and dissolves), which updates `.bayaan/audio-licenses.json` and `.bayaan/CREDITS.md`.
 
-## Phase 5 — Pre-render audit, filmic grade & ruthless trim QA
+## Phase 5 — Pre-render audit, multi-engine craft & ruthless trim QA
 
-1. **Route & audit BEFORE rendering:** Run `bayaan route --json` (or `bayaan route <intent> --json`) to pick the
-   highest-fidelity locally available tier (Remotion/FFmpeg, MLT, RVM/chroma matting, or Blender VFX) with automatic
-   fallbacks, then run `bayaan audit --json` to catch missing assets, EOF overflows, overlapping
-   unmuted clips, or missing music/SFX licenses before paying full render time.
-2. **Hybrid compositing, subject matting & NLE handoff (for 4K / footage-heavy edits):** Instead of pushing
-   heavy raw 4K camera footage through Chromium, render only your transparent HUD / captions with
-   `bayaan render-overlay --out out/hud.mov --codec prores --json`, author `.bayaan/edit.json` referencing
-   your `src/timeline.ts` scene IDs, and composite natively via `bayaan composite --out out/video.mp4 --json`
-   (or `--engine melt` when MLT is installed). For **text-behind-subject depth** (sandwich compositing),
-   extract a universal grayscale luma matte with `bayaan cutout media/speaker.mp4 --out out/speaker-matte.mp4`
-   (using RVM ONNX via `BAYAAN_RVM_MODEL`, `BAYAAN_MATTE_CMD`, `--backend chroma --key-color green`, or
-   `--backend luma`), then layer `[base clip] → [title/HUD overlay] → [speaker clip with fit: "cover" and matte: { src: "out/speaker-matte.mp4" }]`
-   in `.bayaan/edit.json` (note: `overlay.matte` uses FFmpeg `--engine auto`/`ffmpeg`; for `--engine melt`
-   or DaVinci Resolve / Kdenlive `.otio`/`.kdenlive` exports, pass `--fg-out out/speaker-fg.mov` to
-   `bayaan cutout` and reference that alpha `.mov` directly). Hand off to DaVinci Resolve or Kdenlive anytime
-   with `bayaan export otio --out out/timeline.otio` or `bayaan export mlt --out out/project.kdenlive`.
-   When Blender 4.2+/5.x is installed (`bayaan doctor --json` or `bayaan vfx presets --json` shows
-   `blender.found: true`, or set `BAYAAN_BLENDER`), render genuine 3D hero shots or transparent 3D overlays
-   synced to your timeline with
-   `bayaan vfx render --preset title-3d --scene-id scene01 --transparent --out out/title3d.mov`
-   (or `--preset device-stage --texture media/screen.png`, or 32-bit AgX bloom/dispersion via
-   `--preset filmic-grade --input out/video.mp4 --out out/filmic.mp4` — note `--transparent` requires
-   `.mov` or `.webm` and is not supported with `filmic-grade`) and layer them directly in `.bayaan/edit.json`.
-3. Render your edit (and remux/verify AAC loudness with `bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`
-   when delivering final audio). If the render has burned-in captions, verify caption sync post-render with
-   `bayaan audit --check-captions out/master.mp4 --json`.
-4. Apply a cohesive finish pass with `bayaan grade`:
-   - **Pre-composite grading:** When you need raw camera clips graded *without* tinting crisp UI graphics or
-     subtitles, grade the source clips first before importing them into Remotion or `.bayaan/edit.json`.
-   - **Post-composite finish:** For a unified filmic look across the final cut, run
-     `bayaan grade out/master.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --contrast 1.04` (or pass
-     `--lut looks/film.cube --intensity 0.75` for a 3D `.cube` LUT).
-5. Run `bayaan inspect out/graded.mp4 --fps 1 --json` and inspect `editorial`, `audio.loudness`, and `warnings`:
+1. **Route, doctor & audit BEFORE rendering:** Run `bayaan doctor --json` (checks FFmpeg, MLT, RVM, Blender,
+   and headless Chromium plus Linux `ldd` shared libraries — set `BAYAAN_BROWSER_EXECUTABLE` or pass
+   `--browser-executable <path>` to `bayaan render-overlay` if using a custom browser binary). Run
+   `bayaan route --json` to pick the highest-fidelity local tier, then `bayaan audit --json` to catch missing
+   assets, EOF overflows, overlapping unmuted clips, or missing licenses before paying full render time.
+2. **Hybrid compositing, beat-snapping & dialogue normalization (4K / footage-heavy edits):** Render only
+   transparent Remotion HUD/captions via `bayaan render-overlay --out out/hud.mov --codec prores --json`,
+   author `.bayaan/edit.json` (clips and video overlays also support `speed` and `loop` to stretch/loop short
+   3D or ambient shots), and composite natively with
+   `bayaan composite --out out/video.mp4 --snap-beats .bayaan/beats.json --loudnorm -14 --json`
+   (or `--engine melt`; both engines share exact integer frame parity and native `overlay.matte` support, and
+   `--loudnorm -14` normalizes footage-first dialogue directly without a separate audio master pass).
+3. **Text-behind-subject recipe (auto-placed 3D or 2D depth):**
+   - Extract the matte + 3-frame median `subjectBbox`:
+     `bayaan cutout media/speaker.mp4 --out out/speaker-matte.mp4 --backend rvm --json` (or `BAYAAN_MATTE_CMD` /
+     `--backend chroma --key-color green` / `--backend luma`).
+   - Plug `subjectBbox.suggestedBlenderYOffset`, `suggestedScale`, and `suggestedTracking` directly into Blender
+     3D typography (`.mov` auto-enables ProRes 4444 alpha; add `--no-transparent` only for opaque `.mov`):
+     `bayaan vfx render --preset title-3d --text "LAUNCH" --material light --y-offset 0.45 --scale 1.05 --tracking 1.2 --draft --cache --out out/title3d.mov --json`
+     (use `--material emissive` for optical Fog Glow bloom; drop `--draft` for final quality).
+   - Layer `[base clip] → [title/HUD overlay] → [speaker clip with fit: "cover" and matte: { src: "out/speaker-matte.mp4" }]`
+     in `.bayaan/edit.json` and composite with either `--engine ffmpeg` or `--engine melt` (native MLT matte parity).
+   - Hand off to DaVinci Resolve / Premiere / FCP / Kdenlive with
+     `bayaan export otio --out out/timeline.otio --bake-mattes --json` (pre-bakes ProRes 4444 alpha `.mov` clips
+     so NLEs open with zero matte warnings) or `bayaan export mlt --out out/project.kdenlive --json` (native MLT mattes).
+4. **3D product hero & AgX filmic finish (when Blender 4.2+/5.x is available):**
+   - Render studio product shots with fast cached drafts:
+     `bayaan vfx render --preset device-stage --framing hero --lighting studio --texture media/screen.png --draft --cache --out out/device.mp4 --json`
+     (`--framing`: `hero`, `macro`, `wide`; `--lighting`: `studio`, `dark`, `bright`; `--render-engine cycles` or `eevee`).
+   - Finish with 32-bit float AgX exposure, Fog Glow bloom, and dispersion:
+     `bayaan vfx render --preset filmic-grade --input out/video.mp4 --exposure 0.25 --bloom 0.4 --cache --out out/filmic.mp4 --json`
+     (re-run without `--draft` for final delivery; `--transparent` is not supported with `filmic-grade`).
+5. Render / remux final AAC loudness if needed (`bayaan remux-audio --video out/video.mp4 --out out/master.mp4 --loudnorm -14 --true-peak -1.0`),
+   and verify burned-in caption sync with `bayaan audit --check-captions out/master.mp4 --json`.
+6. Apply a cohesive FFmpeg finish pass with `bayaan grade` when not using `filmic-grade`:
+   - **Pre-composite grading:** Grade raw camera clips first when you want crisp UI graphics or subtitles untinted.
+   - **Post-composite finish:** Run `bayaan grade out/master.mp4 --out out/graded.mp4 --grain 3 --vignette 0.25 --contrast 1.04`
+     (or `--lut looks/film.cube --intensity 0.75` for a 3D `.cube` LUT).
+7. Run `bayaan inspect out/graded.mp4 --fps 1 --json` and inspect `editorial`, `audio.loudness`, and `warnings`:
    - Fix any **weak hook / leading silence** warning by trimming dead lead-in frames.
    - Fix any **trailing silent hold** or **frozen/static segment** warning by cutting cleanly on the last
      spoken beat or impact instead of lingering on an empty frame.

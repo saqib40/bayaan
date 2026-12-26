@@ -61,6 +61,7 @@ its result. Without `--json`, errors go to stderr as `bayaan: <message>`.
 | `BAYAAN_RVM_MODEL` | Optional path to an Apache-2.0 Robust Video Matting `.onnx` file used by `bayaan cutout --backend rvm` (or `auto`). |
 | `BAYAAN_PYTHON` | Optional path to the Python 3 executable (with `onnxruntime` + `numpy`) used by `bayaan cutout --backend rvm`. |
 | `BAYAAN_MATTE_CMD` | Optional custom matting command template (`{input}`, `{output}`, `{width}`, `{height}`, `{fps}`) executed without a shell by `bayaan cutout --backend custom` (or `auto`). |
+| `BAYAAN_BROWSER_EXECUTABLE` | Optional path to a local Chromium/Chrome headless binary for `bayaan render-overlay` (overridden by `--browser-executable`; checked by `bayaan doctor`). |
 
 Without them, Bayaan uses a system ffmpeg/ffprobe on `PATH` that has the required filters, then the bundled
 binaries.
@@ -69,7 +70,7 @@ binaries.
 
 ## `bayaan doctor`
 
-Check Node, ffmpeg/ffprobe, Remotion, STT, optional NLE engines, and Tier 2 subject matting availability.
+Check Node, ffmpeg/ffprobe, Remotion, STT, optional NLE engines, Tier 2 subject matting, and headless browser availability.
 
 ```text
 bayaan doctor
@@ -79,11 +80,13 @@ No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in u
 source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`,
 `drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`, `xfade`, `colorkey`, `lumakey`, `alphamerge`,
 `alphaextract`, `despill`, `scale2ref`), optional Tier 1/3 external engines (`melt`, `kdenlive`, `blender`), optional Tier 2
-subject matting readiness (`BAYAAN_MATTE_CMD`, `BAYAAN_RVM_MODEL`, `python3` + `onnxruntime`/`numpy`), and whether
-Remotion is installed in the current directory (only needed later, for `new` projects and `render-range`).
+subject matting readiness (`BAYAAN_MATTE_CMD`, `BAYAAN_RVM_MODEL`, `python3` + `onnxruntime`/`numpy`), optional
+headless Chromium/Chrome detection (`BAYAAN_BROWSER_EXECUTABLE` or system install, plus a Linux `ldd` shared-library
+check that surfaces missing libs before Remotion renders), and whether Remotion is installed in the current directory
+(only needed later, for `new` projects and `render-range`).
 
 - Writes: nothing.
-- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion, stt?, engines?, matting? }`.
+- `--json`: `{ ok, node, ffmpeg, ffprobe, filters, remotion, stt?, engines?, matting?, browser? }`.
 - Exit: `0` when Node, ffmpeg and ffprobe are usable; `2` otherwise (the message says how to fix it).
 
 ```bash
@@ -444,19 +447,41 @@ An `intro`, `buildup`, `drop`, `breakdown` or `climax` is an energy-based sugges
 
 ## `bayaan beats`
 
-```bash
-bayaan beats <media> [--out .bayaan/beats.json] [--project .] [--json]
+Detect beat onsets, estimated BPM, and audio dynamics from any local audio (`.wav`, `.mp3`, `.m4a`, `.flac`, `.aac`,
+`.ogg`) or video (`.mp4`, `.mov`, `.mkv`, `.webm`) file without needing to run full `bayaan analyze`.
+
+```text
+bayaan beats <media> [--out <file>] [--project <dir>]
 ```
 
-Detects beat onsets, estimated BPM, and audio dynamics from any local audio (`.wav`, `.mp3`, `.m4a`, `.flac`, `.aac`, `.ogg`) or video (`.mp4`, `.mov`, `.mkv`, `.webm`) file without needing to run full `bayaan analyze`. When `--out` is passed, writes a `beats.json` file directly consumable by `bayaan composite --snap-beats` and `bayaan audio build --edit --snap-beats`.
+| Option | Default | Meaning |
+|---|---|---|
+| `<media>` | | Local audio or video file (URLs are rejected) |
+| `--out <file>` | | Optional JSON output path inside `--project` (e.g. `.bayaan/beats.json`) directly consumable by `bayaan composite --snap-beats` and `bayaan audio build --snap-beats` |
+| `--project <dir>` | current directory | Project directory for resolving `--out` and relative media paths |
+
+- `--json`: `{ ok, media, out?, method, audioStream, windowSeconds, bpm, beatCount, beats, dynamics? }`.
+- Exit: `0`; `1` for a URL, missing audio stream, or invalid path; `2` without ffmpeg/ffprobe.
+
+```bash
+bayaan beats work/music/theme.wav --out .bayaan/beats.json --json
+```
 
 ## `bayaan audio build`
 
-```bash
-bayaan audio build --project . --config .bayaan/audio.json --json
+```text
+bayaan audio build [--project <dir>] [--config <file>] [--edit <file>] [--snap-beats <file>] [--snap-tolerance <seconds>]
 ```
 
-Both options above show their defaults. Use project-relative paths with forward slashes, without
+| Option | Default | Meaning |
+|---|---|---|
+| `--project <dir>` | `.` | Project directory |
+| `--config <file>` | `.bayaan/audio.json` | Project-relative JSON audio recipe |
+| `--edit <file>` | | Build score, SFX, and dialogue against an `edit.json` clip graph instead of Remotion `src/timeline.ts` (also auto-detected from `.bayaan/edit.json` when `src/timeline.ts` is absent) |
+| `--snap-beats <file>` | | Optional `beats.json` path (requires `--edit` or `.bayaan/edit.json`) to snap clip cuts — including dissolves — to strong beats identically to `bayaan composite --snap-beats` |
+| `--snap-tolerance <seconds>` | `0.45` | Maximum seconds to shift a cut when `--snap-beats` is set |
+
+Use project-relative paths with forward slashes, without
 links or `..`. For a single scene, start with
 `{"music":{"src":"work/music/theme.wav","sections":[{"act":"scene01"}]}}`.
 For a longer edit with dialogue, adapt this recipe to your own media, verified credits and scene IDs:
@@ -523,7 +548,7 @@ For a longer edit with dialogue, adapt this recipe to your own media, verified c
   `<Audio src={staticFile("audio/mix.wav")} />` or use the separate stems with your existing dialogue, never both.
   Use `remux-audio` with `--loudnorm` to verify the final AAC export; encoding can change peaks.
 - `--json` reports `files`, `sampleRate`, `samples`, optional `sfxChannels` (`1` or `2`), `sections` with absolute sample bounds,
-  optional `ducking` (active seconds and voice-to-music dB), optional `measured` and `warnings`.
+  optional `ducking` (active seconds and voice-to-music dB), optional `measured`, optional `snappedCuts` (when `--snap-beats` is set), and `warnings`.
 - The builder hashes the source, bed, mix and any sample SFX files in `.bayaan/audio-licenses.json` and regenerates
   `.bayaan/CREDITS.md`. Missing license metadata produces a warning, not permission. `bayaan audit`
   warns on recognizable static imports with `reference-audio`, `audio-license-missing` or
@@ -620,7 +645,8 @@ bayaan cutout <input> --out <file> [--backend <auto|chroma|luma|rvm|custom>] [--
 - **Environment variables (Tier 2 neural matting):**
   - `BAYAAN_RVM_MODEL`: path to an Apache-2.0 Robust Video Matting `.onnx` file (`rvm_mobilenetv3_fp32.onnx` or `rvm_resnet50_fp32.onnx`), run via `python3` (or `BAYAAN_PYTHON`) with `onnxruntime` + `numpy` (no OpenCV required).
   - `BAYAAN_MATTE_CMD`: custom matting command template executed safely without a shell; must include `{input}` and `{output}` placeholders (also supports `{width}`, `{height}`, `{fps}`).
-- `--json`: `{ ok, backend, input, out, fgOut, width, height, fps, duration, range, warnings }`.
+- **Multi-frame subject layout (`subjectBbox`):** samples 3 matte frames (25% / 50% / 75% of duration, or 1 frame for clips `< 0.3 s`) and computes a median foreground bounding box with `centerX`, `headTopY`, `suggestedTextY` (2D pixel Y), `suggestedBlenderYOffset`, `suggestedScale`, `suggestedTracking` (ready to pass into `bayaan vfx render --preset title-3d`), and `safeZone` (`top` | `left` | `right` | `bottom`).
+- `--json`: `{ ok, backend, input, out, fgOut, width, height, fps, duration, range, subjectBbox?, warnings }`.
 - Exit: `0`; `1` for invalid options/paths or processing failure; `2` when the requested matting backend or FFmpeg is unavailable.
 
 ```bash
@@ -635,7 +661,7 @@ so `bayaan composite` or an external NLE can layer motion graphics over native f
 
 ```text
 bayaan render-overlay --out <file> [--codec <name>] [--composition <id>] [--from <seconds>] [--to <seconds>]
-                      [--entry <file>] [--project <dir>]
+                      [--entry <file>] [--project <dir>] [--browser-executable <path>]
 ```
 
 | Option | Default | Meaning |
@@ -647,9 +673,10 @@ bayaan render-overlay --out <file> [--codec <name>] [--composition <id>] [--from
 | `--to <seconds>` | composition end | Optional end time in seconds |
 | `--entry <file>` | `src/index.ts` | Remotion entry point relative to `--project` |
 | `--project <dir>` | current directory | Remotion project directory |
+| `--browser-executable <path>` | `BAYAAN_BROWSER_EXECUTABLE` | Custom Chromium/Chrome headless binary path (also settable via `BAYAAN_BROWSER_EXECUTABLE`) |
 
 - Verifies the rendered pixel format via `ffprobe` (including `libvpx-vp9` / `alpha_mode=1` for VP9 WebM) and warns if no alpha channel is detected.
-- `--json`: `{ ok, project, composition, out, codec, pixelFormat, hasAlpha, width, height, fps, frames, warnings }`.
+- `--json`: `{ ok, project, composition, out, codec, pixelFormat, hasAlpha, width, height, fps, frames, browserExecutable?, warnings }`.
 - Exit: `0`; `1` for invalid options/paths or Remotion failure; `2` when `@remotion/cli` or `ffprobe` is missing.
 
 ```bash
@@ -659,10 +686,11 @@ bayaan render-overlay --out out/captions.webm --codec vp9 --from 0 --to 12 --jso
 
 ## `bayaan composite`
 
-Composite `.bayaan/edit.json` (trimmed base clips, transitions, transparent Remotion/image overlays, and mastered or clip audio) into a finished BT.709 MP4/MOV using Tier 0 FFmpeg (default) or Tier 1 MLT (`melt`).
+Composite `.bayaan/edit.json` (trimmed base clips, transitions, transparent Remotion/image overlays, and mastered or clip audio) into a finished BT.709 MP4/MOV using Tier 0 FFmpeg (default) or Tier 1 MLT (`melt`) with exact integer frame parity.
 
 ```text
 bayaan composite --out <file> [--edit <file>] [--project <dir>] [--engine <name>] [--crf <value>]
+                 [--snap-beats <file>] [--snap-tolerance <seconds>] [--loudnorm [targetLufs]]
 ```
 
 | Option | Default | Meaning |
@@ -672,6 +700,9 @@ bayaan composite --out <file> [--edit <file>] [--project <dir>] [--engine <name>
 | `--project <dir>` | current directory | Project directory |
 | `--engine <name>` | `auto` | Backend: `auto` (FFmpeg), `ffmpeg`, or `melt` (Tier 1 MLT) |
 | `--crf <value>` | `18` | H.264 output CRF (`0..51`) |
+| `--snap-beats <file>` | | Optional `beats.json` (from `bayaan beats` or `bayaan analyze`) to snap internal clip cuts — including dissolves — to strong beats |
+| `--snap-tolerance <seconds>` | `0.45` | Maximum seconds to shift a cut when `--snap-beats` is set |
+| `--loudnorm [targetLufs]` | disabled (`-14` when bare) | Normalize output audio loudness via EBU R128 `loudnorm` (`-30..-5` LUFS, `TP=-1.5`) — ideal for footage-first dialogue edits |
 
 Example `.bayaan/edit.json`:
 
@@ -684,7 +715,7 @@ Example `.bayaan/edit.json`:
   "height": 1080,
   "clips": [
     { "id": "hook", "src": "media/cam_a.mp4", "inS": 1.2, "sceneId": "scene01", "fit": "cover" },
-    { "id": "broll", "src": "media/cam_b.mp4", "inS": 0, "durationS": 4.5, "transitionIn": { "type": "dissolve", "durationS": 0.4 } }
+    { "id": "broll", "src": "media/cam_b.mp4", "inS": 0, "durationS": 4.5, "speed": 0.5, "loop": true, "transitionIn": { "type": "dissolve", "durationS": 0.4 } }
   ],
   "overlays": [
     { "id": "hud", "src": "out/hud.mov", "kind": "video", "atS": 0, "durationS": 6.0, "opacity": 1 },
@@ -694,14 +725,14 @@ Example `.bayaan/edit.json`:
 }
 ```
 
-- `clips[]`: project-relative `src`, `inS`, and one of `outS`, `durationS`, or `sceneId` (linked to `src/timeline.ts`). Optional `fit` (`cover` | `contain`), `volume` (`0..4`), `muted`, and `transitionIn` (`dissolve`, `fadeblack`, `wipeleft`, `wiperight`, `slideleft`, `slideright`).
-- `overlays[]`: transparent video (`kind: "video"`, ProRes 4444 `.mov` or VP9 `.webm` decoded with `libvpx-vp9`) or still PNG/WebP (`kind: "image"`), positioned via `atS` or `sceneId`, optional `durationS`, `x`, `y`, `width`, `height`, `fit` (`cover` | `contain`, for aligning resized/cropped footage in sandwich composites), `opacity` (`(0, 1]`), and optional grayscale luma `matte` (`{ src, kind?: "video" | "image", inS?, invert? }`) composited via `alphamerge` (enabling text-behind-subject sandwich layers when placing a Remotion title overlay between the base clip and the matted foreground clip). Note: `overlay.matte` requires `--engine auto` / `--engine ffmpeg` (fails fast under `--engine melt`); for `melt` or NLE timelines, pass `--fg-out out/fg.mov` to `bayaan cutout` and reference the alpha `.mov` directly.
+- `clips[]`: project-relative `src`, `inS`, and one of `outS`, `durationS`, or `sceneId` (linked to `src/timeline.ts`). Optional `fit` (`cover` | `contain`), `speed` (`0.05..16`, with chained `atempo` audio — e.g. `0.25` stretches a 1 s 3D render to 4 s), `loop` (`true` loops shorter media to fill `durationS`), `volume` (`0..4`), `muted`, and `transitionIn` (`dissolve`, `fadeblack`, `wipeleft`, `wiperight`, `slideleft`, `slideright`).
+- `overlays[]`: transparent video (`kind: "video"`, ProRes 4444 `.mov` or VP9 `.webm` decoded with `libvpx-vp9`) or still PNG/WebP (`kind: "image"`), positioned via `atS` or `sceneId`, optional `durationS`, `x`, `y`, `width`, `height`, `fit` (`cover` | `contain`, for aligning resized/cropped footage in sandwich composites), `opacity` (`(0, 1]`), video `speed` (`0.05..16`), video `loop` (`boolean`), and optional grayscale luma `matte` (`{ src, kind?: "video" | "image", inS?, invert? }`). Both `--engine ffmpeg` (`alphamerge`) and `--engine melt` (native MLT matte tractor binding) support `overlay.matte` with full parity, enabling text-behind-subject sandwich layers on either engine with exact integer frame parity.
 - Smooth `xfade` transitions automatically fall back to duration-matched hard cuts with a warning on FFmpeg builds lacking `xfade`.
-- `--json`: `{ ok, engine, edit, out, width, height, fps, duration, clips, overlays, hasAudio, warnings }`.
+- `--json`: `{ ok, engine, edit, out, width, height, fps, duration, clips, overlays, hasAudio, snappedCuts?, loudnormTargetLufs?, warnings }`.
 - Exit: `0`; `1` for invalid edit graph/media or render failure; `2` when required engine (`ffmpeg`/`melt`) is missing.
 
 ```bash
-bayaan composite --out out/final.mp4 --json
+bayaan composite --out out/final.mp4 --snap-beats .bayaan/beats.json --loudnorm -14 --json
 bayaan composite --edit .bayaan/edit.json --out out/final.mp4 --engine melt --crf 16 --json
 ```
 
@@ -710,7 +741,7 @@ bayaan composite --edit .bayaan/edit.json --out out/final.mp4 --engine melt --cr
 One-way export of `.bayaan/edit.json` to an OpenTimelineIO (`.otio`) JSON timeline for DaVinci Resolve (Free & Studio), Kdenlive, Premiere Pro, and Final Cut Pro.
 
 ```text
-bayaan export otio --out <file> [--edit <file>] [--project <dir>] [--relative-paths]
+bayaan export otio --out <file> [--edit <file>] [--project <dir>] [--relative-paths] [--bake-mattes]
 ```
 
 | Option | Default | Meaning |
@@ -719,13 +750,14 @@ bayaan export otio --out <file> [--edit <file>] [--project <dir>] [--relative-pa
 | `--edit <file>` | `.bayaan/edit.json` | Edit graph JSON file |
 | `--project <dir>` | current directory | Project directory |
 | `--relative-paths` | `false` | Emit project-relative media paths instead of `file://` absolute URIs |
+| `--bake-mattes` | `false` | Pre-bake matted overlays into real ProRes 4444 alpha `.mov` clips under `<out>-mattes/` for turnkey NLE transparency |
 
-- When overlays use grayscale luma `matte`, OTIO stores matte metadata under `metadata.bayaan.matte` and emits a warning recommending `--fg-out <fg.mov>` for automatic NLE transparency.
-- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps, warnings? }`.
+- Without `--bake-mattes`, overlays using grayscale luma `matte` store matte metadata under `metadata.bayaan.matte` and emit a warning; pass `--bake-mattes` (or `bayaan cutout --fg-out <fg.mov>`) for automatic zero-setup NLE alpha transparency.
+- `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps, bakedMattes?, warnings? }`.
 - Exit: `0`; `1` for invalid edit graph or output path.
 
 ```bash
-bayaan export otio --out out/timeline.otio --json
+bayaan export otio --out out/timeline.otio --bake-mattes --json
 ```
 
 ## `bayaan export mlt`
@@ -743,7 +775,7 @@ bayaan export mlt --out <file> [--edit <file>] [--project <dir>] [--relative-pat
 | `--project <dir>` | current directory | Project directory |
 | `--relative-paths` | `false` | Emit project-relative media paths instead of absolute paths |
 
-- When overlays use grayscale luma `matte`, emits a warning because MLT/Kdenlive does not auto-bind track mattes (use `bayaan composite --engine ffmpeg` or `bayaan cutout --fg-out <fg.mov>` for portable alpha overlays).
+- Natively binds grayscale luma `overlay.matte` layers into MLT matte tractors (matching `bayaan composite --engine melt` with full alpha/matte parity and no opaque-matte caveat).
 - `--json`: `{ ok, format, edit, out, clips, overlays, duration, fps, warnings? }`.
 - Exit: `0`; `1` for invalid edit graph or output path.
 
@@ -771,12 +803,16 @@ scene, or project-local Blender Python script into a verified BT.709 `.mp4` or t
 
 ```text
 bayaan vfx render --out <file> (--preset <title-3d|device-stage|filmic-grade> | --blend <file> | --script <file>)
-                  [--transparent] [--width <px>] [--height <px>] [--fps <fps>] [--duration <seconds>]
-                  [--scene-id <id>] [--from-frame <n>] [--to-frame <n>] [--engine <auto|eevee|cycles>]
-                  [--samples <count>] [--device <auto|cpu|gpu>] [--look <agx|filmic|standard>]
-                  [--text <label>] [--accent <hex>] [--bg <hex>] [--texture <file>] [--input <file>]
-                  [--bloom <0-1>] [--dispersion <0-0.05>] [--vignette <0-1>] [--crf <0-51>]
-                  [--timeout <seconds>] [--project <dir>]
+                  [--transparent | --no-transparent] [--width <px>] [--height <px>] [--fps <fps>]
+                  [--duration <seconds>] [--scene-id <id>] [--from-frame <n>] [--to-frame <n>]
+                  [--engine <auto|eevee|cycles>] [--render-engine <cycles|eevee>] [--samples <count>]
+                  [--device <auto|cpu|gpu>] [--look <agx|filmic|standard>] [--draft] [--cache]
+                  [--text <label>] [--font <file>] [--material <metallic|matte|emissive|light>]
+                  [--scale <0.2-3>] [--tracking <0.5-3>] [--y-offset <-2..2>]
+                  [--framing <hero|macro|wide>] [--lighting <dark|studio|bright>]
+                  [--accent <hex>] [--bg <hex>] [--texture <file>] [--input <file>]
+                  [--exposure <-3..3>] [--bloom <0-1>] [--dispersion <0-0.05>] [--vignette <0-1>]
+                  [--crf <0-51>] [--timeout <seconds>] [--project <dir>]
 ```
 
 | Option | Default | Meaning |
@@ -785,30 +821,38 @@ bayaan vfx render --out <file> (--preset <title-3d|device-stage|filmic-grade> | 
 | `--preset <name>` | | Built-in Blender 4.x/5.x preset: `title-3d`, `device-stage`, or `filmic-grade` |
 | `--blend <file>` | | Existing local `.blend` file to render headlessly (opened with Blender auto-execution disabled for safety; preserves scene `--samples`/`--device`/`--look` unless explicitly passed) |
 | `--script <file>` | | Project-local Blender Python (`.py`) script; receives the JSON job config path after `--` (keys: `framesDir`, `width`, `height`, `fps`, `frameStart`, `frameEnd`, `transparent`, `engine`, `samples`, `device`, `look`) and must write numbered `.png` frames into `framesDir` |
-| `--transparent` | `false` | Render alpha background (requires `.mov` ProRes 4444 or `.webm` VP9; not supported with `filmic-grade`) |
+| `--transparent` / `--no-transparent` | auto `true` for `title-3d` `.mov`, else `false` | Render alpha background (requires `.mov` ProRes 4444 or `.webm` VP9; not supported with `filmic-grade`). Automatically enabled for `--preset title-3d` with `.mov` output; pass `--no-transparent` for an opaque `.mov` |
 | `--width` / `--height` | `1920` / `1080` (or `--input` size) | Even output dimensions in pixels (`64..7680` / `64..4320`) |
 | `--fps` / `--duration` | `30` / `4` (or `--scene-id` / `--input`) | Frame rate (`1..120`) and duration in seconds (`>0..120`) |
 | `--scene-id <id>` | | Inherit exact `fps` and `duration` from `src/timeline.ts` |
 | `--from-frame` / `--to-frame` | `1` .. duration frames | Explicit inclusive Blender frame range (`1..1000000`; `--to-frame` cannot combine with `--duration`) |
-| `--engine <name>` | `auto` | `auto` (`BLENDER_EEVEE` / `BLENDER_EEVEE_NEXT`, or `CYCLES` CPU on headless Linux without display/DRI), `eevee`, or `cycles` |
-| `--samples <count>` | `32` (presets) / scene default (`--blend`) | Render sample count (`1..4096`) |
-| `--device <name>` | `auto` (presets) / scene default (`--blend`) | Cycles compute device: `auto`, `cpu`, or `gpu` |
+| `--engine <name>` | `auto` | `auto` (`BLENDER_EEVEE` / `BLENDER_EEVEE_NEXT`, or `CYCLES` on headless Linux without display/DRI), `eevee`, or `cycles` |
+| `--render-engine <name>` | | Explicit Blender render backend (`cycles` or `eevee`) |
+| `--samples <count>` | `32` (`8` with `--draft`) / scene default (`--blend`) | Render sample count (`1..4096`) |
+| `--device <name>` | `auto` (presets) / scene default (`--blend`) | Cycles compute device: `auto` (auto-detects `OPTIX`/`CUDA`/`HIP`/`METAL`/`ONEAPI` GPU, falling back to CPU), `cpu`, or `gpu` |
 | `--look <name>` | `agx` (presets) / scene default (`--blend`) | View transform: `agx` (with automatic fallback to `Filmic`), `filmic`, or `standard` |
-| `--text` / `--accent` / `--bg` | `"BAYAAN"` / `#38BDF8` / `#090D16` | Parameters for `title-3d` and `device-stage` |
+| `--draft` | `false` | Fast preview mode: adaptive sampling, capped Cycles light bounces, and `8` default samples |
+| `--cache` | `false` | Reuse cached render output from `.bayaan/cache/vfx/` when inputs and options match (`cached: true` in `--json`) |
+| `--text` / `--accent` / `--bg` | `"BAYAAN"` / `#38BDF8` / `#090D16` | Label and colors for `title-3d` and `device-stage` |
+| `--font <file>` | Blender default | Custom `.ttf` / `.otf` / `.woff` font file for `title-3d` |
+| `--material <preset>` | `metallic` | Surface preset for `title-3d`: `metallic`, `matte`, `emissive` (adds optical Fog Glow bloom with straight-alpha halo preservation), or `light` |
+| `--scale` / `--tracking` / `--y-offset` | `1` / `1.05` / `0` | `title-3d` typography scale (`0.2..3`), letter tracking (`0.5..3`), and vertical world Z shift (`-2..2`, e.g. `subjectBbox.suggestedBlenderYOffset` from `bayaan cutout`) |
+| `--framing` / `--lighting` | `hero` / `dark` | `device-stage` camera framing (`hero`, `macro`, `wide`) and studio lighting (`dark`, `studio`, `bright`) |
 | `--texture <file>` | | Local PNG/JPG/MP4 placed onto the 3D display slab in `device-stage` (optional; falls back to `--accent` glow) |
 | `--input <file>` | | Required input video for `filmic-grade` (audio is preserved & frame-synced on `.mp4`/`.mov`; omitted with a warning on `.webm`) |
-| `--bloom` / `--dispersion` / `--vignette` | `0.35` / `0.004` / `0.2` | 32-bit float compositor controls for `filmic-grade` |
+| `--exposure` / `--bloom` / `--dispersion` / `--vignette` | `0` / `0.35` / `0.004` / `0.2` | 32-bit float compositor controls for `filmic-grade` (`--exposure` stops in `-3..3`) |
 | `--crf <value>` | `18` | H.264/VP9 CRF quality (`0..51`) |
 | `--timeout <seconds>` | `3600` (or `BAYAAN_BLENDER_TIMEOUT_MS`) | Blender render timeout (`10..86400` seconds) |
 | `--project <dir>` | current directory | Project directory containing `--out`, `--script`, and `src/timeline.ts` |
 
 - Renders numbered PNG frames headlessly in Blender background mode (with non-zero Python exit propagation) and encodes via Bayaan's FFmpeg for guaranteed BT.709 color tagging and alpha integrity.
-- `--json`: `{ ok, mode, preset, blenderVersion, engine, out, transparent, width, height, fps, frames, duration, hasAudio, warnings }`.
+- `--json`: `{ ok, mode, preset, blenderVersion, engine, out, transparent, width, height, fps, frames, duration, hasAudio, cached, warnings }`.
 - Exit: `0`; `1` for invalid options/paths or Blender/FFmpeg render failure; `2` when Blender or FFmpeg/ffprobe is missing.
 
 ```bash
-bayaan vfx render --preset title-3d --text "LAUNCH" --transparent --out out/hero-title.mov --scene-id scene01 --json
-bayaan vfx render --preset filmic-grade --input out/video.mp4 --out out/filmic.mp4 --bloom 0.4 --look agx --json
+bayaan vfx render --preset title-3d --text "LAUNCH" --material emissive --draft --cache --out out/hero-title.mov --scene-id scene01 --json
+bayaan vfx render --preset device-stage --framing hero --lighting studio --texture media/screen.png --draft --cache --out out/device.mp4 --json
+bayaan vfx render --preset filmic-grade --input out/video.mp4 --out out/filmic.mp4 --exposure 0.25 --bloom 0.4 --look agx --cache --json
 ```
 
 ## `bayaan route`
