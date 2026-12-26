@@ -24,7 +24,8 @@ export interface CompositeOptions {
   engine?: string;
   crf?: string;
   snapBeats?: string;
-  snapTolerance?: string;
+  snapTolerance?: number | string;
+  loudnorm?: string | number | boolean;
   project?: string;
 }
 
@@ -58,6 +59,7 @@ export const compositeResultSchema = z.object({
   overlays: z.number().int(),
   hasAudio: z.boolean(),
   snappedCuts: z.array(snappedCutSchema).optional(),
+  loudnormTargetLufs: z.number().optional(),
   warnings: z.array(z.string()),
 });
 
@@ -153,7 +155,7 @@ export function parseBeatsJson(raw: unknown): BeatPoint[] {
 export function snapEditCutsToBeats(
   edit: ResolvedEdit,
   beats: readonly BeatPoint[],
-  options: { toleranceS?: number; clipSourceDurations?: readonly number[] } = {},
+  options: { toleranceS?: number; clipSourceDurations?: readonly (number | undefined)[] } = {},
 ): { edit: ResolvedEdit; snappedCuts: SnappedCut[] } {
   const toleranceS = options.toleranceS ?? 0.45;
   if (edit.clips.length < 2 || beats.length === 0 || toleranceS <= 0) {
@@ -226,6 +228,112 @@ export function snapEditCutsToBeats(
   };
 }
 
+export function parseSnapTolerance(raw: number | string | undefined): number {
+  if (raw === undefined) return 0.45;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0 || raw > 5) {
+      throw new BayaanError(`--snap-tolerance must be a number in (0, 5] seconds (got ${raw}).`);
+    }
+    return raw;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new BayaanError('--snap-tolerance must be a number in (0, 5] seconds (got empty value).');
+  }
+  const val = Number(trimmed);
+  if (!Number.isFinite(val) || val <= 0 || val > 5) {
+    throw new BayaanError(`--snap-tolerance must be a number in (0, 5] seconds (got ${raw}).`);
+  }
+  return val;
+}
+
+export interface LoadAndSnapEditBeatsOptions {
+  beatsFile: string;
+  tolerance?: number | string;
+  projectDir: string;
+  cwd?: string;
+  clipSourceDurations?: readonly (number | undefined)[];
+  tools?: MediaTools;
+}
+
+/**
+ * Loads a `beats.json` file (resolving relative to `cwd` then `projectDir`), optionally probes clip
+ * source durations for EOF safety, and snaps internal edit cuts to exact edit frames.
+ * Shared by `bayaan composite --snap-beats` and `bayaan audio build --edit --snap-beats` so visual
+ * cuts and SFX/score cues land on the exact same quantized frame.
+ */
+export async function loadAndSnapEditBeats(
+  edit: ResolvedEdit,
+  options: LoadAndSnapEditBeatsOptions,
+): Promise<{ edit: ResolvedEdit; snappedCuts: SnappedCut[] }> {
+  const toleranceS = parseSnapTolerance(options.tolerance);
+  const cwd = options.cwd ?? process.cwd();
+  const fromCwd = path.resolve(cwd, options.beatsFile);
+  const fromProj = path.resolve(options.projectDir, options.beatsFile);
+  const beatsPath = (await stat(fromCwd).catch(() => null))?.isFile()
+    ? fromCwd
+    : (await stat(fromProj).catch(() => null))?.isFile()
+      ? fromProj
+      : null;
+  if (!beatsPath) {
+    throw new BayaanError(`Beats file not found for --snap-beats: ${options.beatsFile}`);
+  }
+  let beatsRaw: unknown;
+  try {
+    beatsRaw = JSON.parse(await readFile(beatsPath, 'utf8'));
+  } catch (error) {
+    throw new BayaanError(`Could not parse --snap-beats JSON (${options.beatsFile}): ${(error as Error).message}`);
+  }
+  const beats = parseBeatsJson(beatsRaw);
+
+  let clipSourceDurations = options.clipSourceDurations;
+  if (clipSourceDurations === undefined && edit.clips.length >= 2) {
+    let tools = options.tools;
+    if (!tools) {
+      const [ffmpeg, ffprobe] = await Promise.all([resolveFfmpeg(), resolveFfprobe()]);
+      tools = { ffmpeg: ffmpeg.path, ffprobe: ffprobe.path, exec: createExec() };
+    }
+    clipSourceDurations = await Promise.all(
+      edit.clips.map(async (clip) => {
+        const info = await stat(clip.absSrc).catch(() => null);
+        if (!info?.isFile()) return undefined;
+        const probed = await probeMedia(tools!, clip.absSrc);
+        return probed.duration;
+      }),
+    );
+  }
+
+  return snapEditCutsToBeats(edit, beats, { toleranceS, clipSourceDurations });
+}
+
+export const DEFAULT_COMPOSITE_LOUDNORM_LUFS = -14;
+
+/** Parses `--loudnorm [targetLufs]` into target integrated LUFS in [-30, -5], or undefined when disabled. */
+export function parseLoudnorm(raw: string | number | boolean | undefined): number | undefined {
+  if (raw === undefined || raw === false) return undefined;
+  if (raw === true) return DEFAULT_COMPOSITE_LOUDNORM_LUFS;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw < -30 || raw > -5) {
+      throw new BayaanError(`--loudnorm must be a number between -30 and -5 LUFS (got ${raw}).`);
+    }
+    return raw;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_COMPOSITE_LOUDNORM_LUFS;
+  const val = Number(trimmed);
+  if (!Number.isFinite(val) || val < -30 || val > -5) {
+    throw new BayaanError(`--loudnorm must be a number between -30 and -5 LUFS (got ${raw}).`);
+  }
+  return val;
+}
+
+export interface CompositeFilterGraphOptions {
+  hasXfade: boolean;
+  clipHasAudio: readonly boolean[];
+  overlayVideoCodecs?: readonly (string | null)[];
+  loudnormTargetLufs?: number;
+}
+
 /**
  * Compiles a ResolvedEdit into deterministic FFmpeg input arguments and a `filter_complex` graph
  * supporting trimmed base clips, xfade dissolves (with duration-preserving hard-cut fallback when
@@ -234,11 +342,7 @@ export function snapEditCutsToBeats(
  */
 export function buildCompositeFilterGraph(
   edit: ResolvedEdit,
-  options: {
-    hasXfade: boolean;
-    clipHasAudio: readonly boolean[];
-    overlayVideoCodecs?: readonly (string | null)[];
-  },
+  options: CompositeFilterGraphOptions,
 ): CompositeGraphResult {
   const inputArgs: string[] = [];
   const chains: string[] = [];
@@ -265,27 +369,30 @@ export function buildCompositeFilterGraph(
     }
   }
 
-  // 1. Base video clip inputs (0 .. N-1), normalized to identical CFR + AVTB timebase so concat + xfade never mismatch.
+  // 1. Base video clip inputs (0 .. N-1), normalized to identical CFR + exact integer frame counts + AVTB timebase
+  //    so concat + xfade match MLT integer frame spans identically (zero +1f drift on 24/30fps repeating decimals).
   edit.clips.forEach((clip, idx) => {
     const trim = clipTrims[idx]!;
     const speed = clip.speed ?? 1;
     const isSlowOrFast = Math.abs(speed - 1) > 1e-4;
     const srcDur = roundSeconds(trim.durationS * speed, 4);
+    const targetFrames = Math.max(1, Math.round(trim.durationS * edit.fps));
+    const safeSrcDur = roundSeconds(srcDur + 0.5 / edit.fps, 4);
     if (clip.loop) {
       inputArgs.push('-stream_loop', '-1', '-i', clip.absSrc);
       const ptsStep = isSlowOrFast ? `setpts=(PTS-STARTPTS)/${speed}` : 'setpts=PTS-STARTPTS';
       chains.push(
-        `[${idx}:v:0]trim=start=${trim.inS}:duration=${srcDur},${ptsStep},fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+        `[${idx}:v:0]trim=start=${trim.inS}:duration=${safeSrcDur},${ptsStep},fps=${edit.fps},trim=end_frame=${targetFrames},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
       );
     } else if (isSlowOrFast) {
-      inputArgs.push('-ss', String(trim.inS), '-t', String(srcDur), '-i', clip.absSrc);
+      inputArgs.push('-ss', String(trim.inS), '-t', String(safeSrcDur), '-i', clip.absSrc);
       chains.push(
-        `[${idx}:v:0]setpts=(PTS-STARTPTS)/${speed},fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+        `[${idx}:v:0]setpts=(PTS-STARTPTS)/${speed},fps=${edit.fps},trim=end_frame=${targetFrames},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
       );
     } else {
-      inputArgs.push('-ss', String(trim.inS), '-t', String(trim.durationS), '-i', clip.absSrc);
+      inputArgs.push('-ss', String(trim.inS), '-t', String(safeSrcDur), '-i', clip.absSrc);
       chains.push(
-        `[${idx}:v:0]fps=${edit.fps},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
+        `[${idx}:v:0]fps=${edit.fps},trim=end_frame=${targetFrames},${fitFilter(edit.width, edit.height, clip.fit)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${idx}]`,
       );
     }
   });
@@ -301,19 +408,23 @@ export function buildCompositeFilterGraph(
     basePad = '[vbase]';
   } else {
     let currentPad = '[v0]';
-    let currentEndS = edit.clips[0]!.durationS;
+    let currentEndF = Math.max(1, Math.round(clipTrims[0]!.durationS * edit.fps));
     for (let i = 1; i < edit.clips.length; i++) {
       const clip = edit.clips[i]!;
+      const clipF = Math.max(1, Math.round(clipTrims[i]!.durationS * edit.fps));
       const outPad = i === edit.clips.length - 1 ? '[vbase]' : `[vx${i}]`;
       if (clip.transitionIn) {
-        const dur = clip.transitionIn.durationS;
-        const offset = Math.max(0, roundSeconds(currentEndS - dur, 4));
+        const transF = Math.max(1, Math.round(clip.transitionIn.durationS * edit.fps));
+        const offsetF = Math.max(0, currentEndF - transF);
+        // Truncate (never round up) to 6 decimal places so xfade never slips past the exact integer frame boundary.
+        const offset = Math.floor((offsetF * 1_000_000) / edit.fps) / 1_000_000;
+        const dur = roundSeconds(transF / edit.fps, 6);
         const xtype = mapXfadeTransition(clip.transitionIn.type);
         chains.push(`${currentPad}[v${i}]xfade=transition=${xtype}:duration=${dur}:offset=${offset},settb=AVTB${outPad}`);
-        currentEndS = roundSeconds(currentEndS - dur + clip.durationS, 4);
+        currentEndF = offsetF + clipF;
       } else {
         chains.push(`${currentPad}[v${i}]concat=n=2:v=1:a=0,settb=AVTB${outPad}`);
-        currentEndS = roundSeconds(currentEndS + clip.durationS, 4);
+        currentEndF += clipF;
       }
       currentPad = outPad;
     }
@@ -441,15 +552,17 @@ export function buildCompositeFilterGraph(
   }
 
   // 4. Audio routing: mastered audio track OR concatenated/crossfaded clip audio.
+  const applyLoudnorm = options.loudnormTargetLufs !== undefined;
+  const rawAudioOutPad = applyLoudnorm ? '[aout_pre]' : '[aout]';
   let audioOutPad: string | null = null;
   if (edit.audio) {
     const audioIdx = nextInputIdx++;
     inputArgs.push('-ss', String(edit.audio.inS), '-t', String(edit.durationS), '-i', edit.audio.absSrc);
     const volStep = Math.abs(edit.audio.volume - 1) > 0.001 ? `,volume=${edit.audio.volume}` : '';
     chains.push(
-      `[${audioIdx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${volStep},apad,atrim=0:${edit.durationS},asetpts=PTS-STARTPTS[aout]`,
+      `[${audioIdx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${volStep},apad,atrim=0:${edit.durationS},asetpts=PTS-STARTPTS${rawAudioOutPad}`,
     );
-    audioOutPad = '[aout]';
+    audioOutPad = rawAudioOutPad;
   } else {
     const anyClipAudio = edit.clips.some((clip, idx) => !clip.muted && clip.volume > 0 && options.clipHasAudio[idx]);
     if (anyClipAudio) {
@@ -477,7 +590,7 @@ export function buildCompositeFilterGraph(
         let currentA = '[a0]';
         for (let i = 1; i < edit.clips.length; i++) {
           const clip = edit.clips[i]!;
-          const outPad = i === edit.clips.length - 1 ? '[aout]' : `[ax${i}]`;
+          const outPad = i === edit.clips.length - 1 ? rawAudioOutPad : `[ax${i}]`;
           if (clip.transitionIn) {
             chains.push(`${currentA}[a${i}]acrossfade=d=${clip.transitionIn.durationS}:c1=tri:c2=tri${outPad}`);
           } else {
@@ -485,13 +598,20 @@ export function buildCompositeFilterGraph(
           }
           currentA = outPad;
         }
-        audioOutPad = '[aout]';
+        audioOutPad = rawAudioOutPad;
       } else {
         const aInputs = edit.clips.map((_, i) => `[a${i}]`).join('');
-        chains.push(`${aInputs}concat=n=${edit.clips.length}:v=0:a=1[aout]`);
-        audioOutPad = '[aout]';
+        chains.push(`${aInputs}concat=n=${edit.clips.length}:v=0:a=1${rawAudioOutPad}`);
+        audioOutPad = rawAudioOutPad;
       }
     }
+  }
+
+  if (audioOutPad !== null && options.loudnormTargetLufs !== undefined) {
+    chains.push(
+      `${audioOutPad}loudnorm=I=${options.loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]`,
+    );
+    audioOutPad = '[aout]';
   }
 
   return {
@@ -591,6 +711,7 @@ export async function compositeEdit(
   const editFile = options.edit ?? DEFAULT_EDIT_CONFIG;
   const requestedEngine = parseEngine(options.engine);
   const crf = parseCrf(options.crf);
+  const loudnormTargetLufs = parseLoudnorm(options.loudnorm);
 
   const outPath = path.resolve(projectDir, options.out);
   if (!isWithin(projectDir, outPath) || outPath === projectDir) {
@@ -631,31 +752,13 @@ export async function compositeEdit(
 
   let snappedCuts: SnappedCut[] | undefined;
   if (options.snapBeats !== undefined) {
-    const snapTolerance =
-      options.snapTolerance !== undefined ? Number(options.snapTolerance.trim()) : 0.45;
-    if (!Number.isFinite(snapTolerance) || snapTolerance <= 0 || snapTolerance > 5) {
-      throw new BayaanError(`--snap-tolerance must be a number in (0, 5] seconds (got ${options.snapTolerance}).`);
-    }
-    const fromCwd = path.resolve(deps.cwd, options.snapBeats);
-    const fromProj = path.resolve(projectDir, options.snapBeats);
-    const beatsPath = (await stat(fromCwd).catch(() => null))?.isFile()
-      ? fromCwd
-      : (await stat(fromProj).catch(() => null))?.isFile()
-        ? fromProj
-        : null;
-    if (!beatsPath) {
-      throw new BayaanError(`Beats file not found for --snap-beats: ${options.snapBeats}`);
-    }
-    let beatsRaw: unknown;
-    try {
-      beatsRaw = JSON.parse(await readFile(beatsPath, 'utf8'));
-    } catch (error) {
-      throw new BayaanError(`Could not parse --snap-beats JSON (${options.snapBeats}): ${(error as Error).message}`);
-    }
-    const beats = parseBeatsJson(beatsRaw);
-    const snapped = snapEditCutsToBeats(edit, beats, {
-      toleranceS: snapTolerance,
+    const snapped = await loadAndSnapEditBeats(edit, {
+      beatsFile: options.snapBeats,
+      tolerance: options.snapTolerance,
+      projectDir,
+      cwd: deps.cwd,
       clipSourceDurations: clipProbes.map((p) => p.duration),
+      tools,
     });
     edit = snapped.edit;
     snappedCuts = snapped.snappedCuts;
@@ -754,6 +857,44 @@ export async function compositeEdit(
       if (res.exitCode !== 0) {
         throw new BayaanError(`melt render failed (exit ${res.exitCode}):\n${res.stderr.trim() || res.stdout.trim()}`);
       }
+      if (loudnormTargetLufs !== undefined) {
+        if (hasAnyAudio) {
+          const availableFilters = await listFilters(ffmpeg.path, deps.exec);
+          if (!availableFilters.has('loudnorm')) {
+            throw new BayaanError(
+              'FFmpeg does not support the `loudnorm` filter required by --loudnorm. Install a modern system FFmpeg build.',
+            );
+          }
+          const normalizedOut = path.join(
+            path.dirname(outPath),
+            `.bayaan-composite-ln-${process.pid}-${nonce}${outExt}`,
+          );
+          try {
+            await runFfmpeg(
+              tools,
+              [
+                '-i', stagedOut,
+                '-map', '0:v:0',
+                '-map', '0:a:0',
+                '-c:v', 'copy',
+                '-af', `loudnorm=I=${loudnormTargetLufs}:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo`,
+                '-c:a', 'aac',
+                '-b:a', '192k',
+                '-movflags', '+faststart',
+                normalizedOut,
+              ],
+              'normalizing audio loudness (loudnorm)',
+            );
+            await rm(stagedOut, { force: true });
+            await rename(normalizedOut, stagedOut);
+          } catch (error) {
+            await rm(normalizedOut, { force: true }).catch(() => undefined);
+            throw error;
+          }
+        } else {
+          warnings.push('--loudnorm was specified, but the composite has no audio stream; skipped loudness normalization.');
+        }
+      }
       await rename(stagedOut, outPath);
       const info = await probeMedia(tools, outPath);
       return compositeResultSchema.parse({
@@ -769,6 +910,7 @@ export async function compositeEdit(
         overlays: edit.overlays.length,
         hasAudio: info.audioStreams.length > 0,
         ...(snappedCuts !== undefined ? { snappedCuts } : {}),
+        ...(loudnormTargetLufs !== undefined && hasAnyAudio ? { loudnormTargetLufs } : {}),
         warnings,
       });
     } catch (error) {
@@ -783,12 +925,21 @@ export async function compositeEdit(
   await mkdir(path.dirname(outPath), { recursive: true });
   try {
     const availableFilters = await listFilters(ffmpeg.path, deps.exec);
+    if (loudnormTargetLufs !== undefined && hasAnyAudio && !availableFilters.has('loudnorm')) {
+      throw new BayaanError(
+        'FFmpeg does not support the `loudnorm` filter required by --loudnorm. Install a modern system FFmpeg build.',
+      );
+    }
     const graph = buildCompositeFilterGraph(edit, {
       hasXfade: availableFilters.has('xfade'),
       clipHasAudio: clipProbes.map((p) => p.audioStreams.length > 0),
       overlayVideoCodecs: overlayProbes.map((p) => p?.videoCodec ?? null),
+      ...(loudnormTargetLufs !== undefined ? { loudnormTargetLufs } : {}),
     });
     warnings.push(...graph.warnings);
+    if (loudnormTargetLufs !== undefined && !graph.audioOutPad) {
+      warnings.push('--loudnorm was specified, but the composite has no audio stream; skipped loudness normalization.');
+    }
 
     const args = [
       ...graph.inputArgs,
@@ -839,6 +990,7 @@ export async function compositeEdit(
       overlays: edit.overlays.length,
       hasAudio: info.audioStreams.length > 0,
       ...(snappedCuts !== undefined ? { snappedCuts } : {}),
+      ...(loudnormTargetLufs !== undefined && graph.audioOutPad !== null ? { loudnormTargetLufs } : {}),
       warnings,
     });
   } catch (error) {

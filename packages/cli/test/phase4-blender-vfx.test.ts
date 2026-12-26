@@ -1150,7 +1150,7 @@ describe('Phase 4: End-to-end Blender VFX rendering & encoding (mocked Blender +
     expect(opWebmTags.color_space).toBe('bt709');
 
     const opMov = await renderVfx(
-      { preset: 'title-3d', out: 'out/opaque.mov', width: '160', height: '90', fps: '15', duration: '0.2', project: dir },
+      { preset: 'title-3d', out: 'out/opaque.mov', transparent: false, width: '160', height: '90', fps: '15', duration: '0.2', project: dir },
       { cwd: dir, exec: mockExec, env: { ...process.env, BAYAAN_BLENDER: mockBin } },
     );
     expect(opMov.transparent).toBe(false);

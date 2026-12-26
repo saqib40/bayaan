@@ -24,30 +24,33 @@ export type VfxDeviceFraming = (typeof VFX_DEVICE_FRAMINGS)[number];
 export const VFX_DEVICE_LIGHTINGS = ['dark', 'studio', 'bright'] as const;
 export type VfxDeviceLighting = (typeof VFX_DEVICE_LIGHTINGS)[number];
 
+export const VFX_RENDER_ENGINES = ['cycles', 'eevee'] as const;
+export type VfxRenderEngine = (typeof VFX_RENDER_ENGINES)[number];
+
 export const VFX_PRESETS: readonly VfxPresetInfo[] = [
   {
     id: 'title-3d',
     title: '3D Extruded Hero Title',
-    description: 'Beveled 3D typography with custom font/material presets, 3-point studio area lighting, auto-fit framing, eased camera push-in, and AgX filmic tone mapping.',
+    description: 'Beveled 3D typography with custom font/material presets, optical Fog Glow bloom, studio reflection cards, tracking control, auto-fit framing, and AgX filmic tone mapping.',
     supportsTransparent: true,
     requiresInput: false,
-    parameters: ['--text', '--font', '--material', '--scale', '--y-offset', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples', '--draft', '--cache'],
+    parameters: ['--text', '--font', '--material', '--tracking', '--scale', '--y-offset', '--accent', '--bg', '--transparent', '--look', '--engine', '--render-engine', '--samples', '--draft', '--cache'],
   },
   {
     id: 'device-stage',
     title: '3D Studio Device Stage',
-    description: 'Studio 3D display slab with configurable framing/lighting, floor reflections, eased dolly, and optional local image/video screen texture.',
+    description: 'Studio 3D display slab with studio rim softboxes, brushed reflective floor, configurable framing/lighting, eased dolly, and optional local image/video screen texture.',
     supportsTransparent: true,
     requiresInput: false,
-    parameters: ['--texture', '--framing', '--lighting', '--accent', '--bg', '--transparent', '--look', '--engine', '--samples', '--draft', '--cache'],
+    parameters: ['--texture', '--framing', '--lighting', '--accent', '--bg', '--transparent', '--look', '--engine', '--render-engine', '--samples', '--draft', '--cache'],
   },
   {
     id: 'filmic-grade',
     title: '32-Bit Linear Filmic Compositor',
-    description: 'Blender 4.x/5.x Compositor pass on an existing video: AgX/Filmic view transform, optical Fog Glow bloom, lens dispersion, and optical vignette.',
+    description: 'Blender 4.x/5.x Compositor pass on an existing video: AgX/Filmic view transform, exposure control, optical Fog Glow bloom, lens dispersion, and optical vignette.',
     supportsTransparent: false,
     requiresInput: true,
-    parameters: ['--input', '--bloom', '--dispersion', '--vignette', '--look', '--cache'],
+    parameters: ['--input', '--exposure', '--bloom', '--dispersion', '--vignette', '--look', '--cache'],
   },
 ] as const;
 
@@ -63,6 +66,7 @@ export const vfxJobConfigSchema = z.object({
   frameEnd: z.number().int().min(1),
   transparent: z.boolean(),
   engine: z.enum(['auto', 'eevee', 'cycles']),
+  renderEngine: z.enum(VFX_RENDER_ENGINES).optional(),
   samples: z.number().int().min(1).max(4096).optional(),
   device: z.enum(['auto', 'cpu', 'gpu']).optional(),
   look: z.enum(['agx', 'filmic', 'standard']).optional(),
@@ -70,6 +74,7 @@ export const vfxJobConfigSchema = z.object({
   text: z.string().optional(),
   fontPath: z.string().optional(),
   material: z.enum(VFX_TITLE_MATERIALS).optional(),
+  tracking: z.number().min(0.5).max(3).optional(),
   textScale: z.number().min(0.2).max(3).optional(),
   yOffset: z.number().min(-2).max(2).optional(),
   framing: z.enum(VFX_DEVICE_FRAMINGS).optional(),
@@ -78,6 +83,7 @@ export const vfxJobConfigSchema = z.object({
   bgRgb: z.tuple([z.number(), z.number(), z.number()]).optional(),
   texturePath: z.string().optional(),
   inputPath: z.string().optional(),
+  exposure: z.number().min(-3).max(3).optional(),
   bloom: z.number().min(0).max(1).optional(),
   dispersion: z.number().min(0).max(0.05).optional(),
   vignette: z.number().min(0).max(1).optional(),
@@ -194,7 +200,7 @@ def enable_cycles_gpu(scene, require_gpu):
     cycles_addon = addons.get("cycles") if addons is not None and hasattr(addons, "get") else None
     prefs = getattr(cycles_addon, "preferences", None) if cycles_addon is not None else None
     if prefs is not None:
-        for backend in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+        for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
             try:
                 prefs.compute_device_type = backend
                 prefs.get_devices()
@@ -206,10 +212,25 @@ def enable_cycles_gpu(scene, require_gpu):
                     d.use = getattr(d, "type", "CPU") != "CPU"
                 scene.cycles.device = "GPU"
                 return True
+        try:
+            prefs.compute_device_type = "NONE"
+        except (TypeError, RuntimeError, AttributeError):
+            pass
     if require_gpu:
         raise RuntimeError("--device gpu requested, but no supported Cycles GPU backend/device was found")
     scene.cycles.device = "CPU"
     return False
+
+
+def get_available_render_engines(scene):
+    available = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+    render_engine_cls = getattr(getattr(bpy, "types", None), "RenderEngine", None)
+    if render_engine_cls is not None and hasattr(render_engine_cls, "__subclasses__"):
+        for sub in render_engine_cls.__subclasses__():
+            bl_id = getattr(sub, "bl_idname", None)
+            if bl_id:
+                available.add(bl_id)
+    return available
 
 
 def apply_samples_and_device(scene, samples, device, draft=False):
@@ -240,7 +261,7 @@ def apply_samples_and_device(scene, samples, device, draft=False):
 
 
 def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu=False, draft=False):
-    available = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+    available = get_available_render_engines(scene)
     if force_cycles_cpu and "CYCLES" in available:
         scene.render.engine = "CYCLES"
         scene.cycles.samples = 1
@@ -250,6 +271,14 @@ def set_render_engine(scene, requested_engine, samples, device, force_cycles_cpu
 
     if requested_engine == "cycles":
         engine = "CYCLES" if "CYCLES" in available else next(iter(available))
+    elif requested_engine == "eevee":
+        engine = None
+        for cand in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "CYCLES"):
+            if cand in available:
+                engine = cand
+                break
+        if engine is None:
+            engine = next(iter(available))
     elif requested_engine == "auto" and not has_linux_gpu_display() and "CYCLES" in available:
         # Avoid EEVEE EGL/display crashes on headless Linux CI/Docker/WSL environments.
         engine = "CYCLES"
@@ -367,16 +396,114 @@ def setup_world(scene, bg_rgb, transparent):
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
 
-def add_area_light(scene, name, location, rotation_deg, energy, size, color=(1.0, 1.0, 1.0)):
+def add_area_light(scene, name, location, rotation_deg, energy, size, color=(1.0, 1.0, 1.0), size_y=None, visible_camera=None):
     light_data = bpy.data.lights.new(name=name, type="AREA")
     light_data.energy = energy
     light_data.size = size
+    if size_y is not None and hasattr(light_data, "shape") and hasattr(light_data, "size_y"):
+        light_data.shape = "RECTANGLE"
+        light_data.size_y = size_y
     light_data.color = color
     light_obj = bpy.data.objects.new(name=name, object_data=light_data)
     scene.collection.objects.link(light_obj)
     light_obj.location = location
     light_obj.rotation_euler = tuple(math.radians(a) for a in rotation_deg)
+    if visible_camera is not None and hasattr(light_obj, "visible_camera"):
+        light_obj.visible_camera = bool(visible_camera)
     return light_obj
+
+
+def add_emissive_fog_glow_compositor(scene, transparent):
+    scene.render.use_compositing = True
+    is_blender_5 = bpy.app.version >= (5, 0, 0)
+    if is_blender_5:
+        nt = bpy.data.node_groups.new("BayaanEmissiveGlowCompositor", "CompositorNodeTree")
+        scene.compositing_node_group = nt
+        nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        out_node = nt.nodes.new("NodeGroupOutput")
+    else:
+        scene.use_nodes = True
+        nt = scene.node_tree
+        nt.nodes.clear()
+        out_node = nt.nodes.new("CompositorNodeComposite")
+
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    glare = nt.nodes.new("CompositorNodeGlare")
+    set_prop_or_socket(glare, "glare_type", "Type", "FOG_GLOW")
+    set_prop_or_socket(glare, "quality", "Quality", "HIGH")
+    if hasattr(glare, "inputs") and "Strength" in glare.inputs:
+        glare.inputs["Strength"].default_value = 1.0
+    else:
+        set_prop_or_socket(glare, "mix", "Mix", 0.45)
+    set_prop_or_socket(glare, "threshold", "Threshold", 0.20)
+    if hasattr(glare, "inputs") and "Size" in glare.inputs:
+        glare.inputs["Size"].default_value = 0.38
+    elif hasattr(glare, "size"):
+        glare.size = 7
+    nt.links.new(rl.outputs["Image"], glare.inputs["Image"])
+
+    final_socket = glare.outputs["Image"]
+    if transparent and hasattr(glare, "outputs") and "Glare" in glare.outputs and "Alpha" in rl.outputs:
+        try:
+            # Preserve optical Fog Glow halo in straight-alpha PNG/ProRes 4444 by unioning alpha with max(R, G, B) of glare.
+            sep = nt.nodes.new("CompositorNodeSeparateColor")
+            nt.links.new(glare.outputs["Glare"], sep.inputs["Image"])
+
+            math_id = "ShaderNodeMath" if is_blender_5 else "CompositorNodeMath"
+            max_rg = nt.nodes.new(math_id)
+            max_rg.operation = "MAXIMUM"
+            nt.links.new(sep.outputs["Red"], max_rg.inputs[0])
+            nt.links.new(sep.outputs["Green"], max_rg.inputs[1])
+
+            max_rgb = nt.nodes.new(math_id)
+            max_rgb.operation = "MAXIMUM"
+            max_rgb.use_clamp = True
+            nt.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
+            nt.links.new(sep.outputs["Blue"], max_rgb.inputs[1])
+
+            # Perceptual gamma lift on halo alpha (0 -> 0, 1 -> 1) so sRGB straight-alpha compositing matches opaque AgX Fog Glow radiance.
+            glow_alpha = nt.nodes.new(math_id)
+            glow_alpha.operation = "POWER"
+            glow_alpha.use_clamp = True
+            nt.links.new(max_rgb.outputs["Value"], glow_alpha.inputs[0])
+            glow_alpha.inputs[1].default_value = 0.5
+
+            alpha_union = nt.nodes.new(math_id)
+            alpha_union.operation = "MAXIMUM"
+            alpha_union.use_clamp = True
+            nt.links.new(rl.outputs["Alpha"], alpha_union.inputs[0])
+            nt.links.new(glow_alpha.outputs["Value"], alpha_union.inputs[1])
+
+            # Boost premultiplied glow RGB before straight-alpha unpremultiplication so AgX keeps vivid halo saturation.
+            glow_rgb_socket = glare.outputs["Image"]
+            if is_blender_5:
+                boost = nt.nodes.new("ShaderNodeMix")
+                boost.data_type = "RGBA"
+                boost.blend_type = "ADD"
+                boost.inputs["Factor"].default_value = 1.0
+                rgba_a = next(s for s in boost.inputs if s.name == "A" and getattr(s, "type", "") == "RGBA")
+                rgba_b = next(s for s in boost.inputs if s.name == "B" and getattr(s, "type", "") == "RGBA")
+                rgba_out = next(s for s in boost.outputs if s.name == "Result" and getattr(s, "type", "") == "RGBA")
+                nt.links.new(glare.outputs["Image"], rgba_a)
+                nt.links.new(glare.outputs["Glare"], rgba_b)
+                glow_rgb_socket = rgba_out
+            else:
+                boost = nt.nodes.new("CompositorNodeMixRGB")
+                boost.blend_type = "ADD"
+                boost.inputs["Fac"].default_value = 1.0
+                nt.links.new(glare.outputs["Image"], boost.inputs[1])
+                nt.links.new(glare.outputs["Glare"], boost.inputs[2])
+                glow_rgb_socket = boost.outputs["Image"]
+
+            set_alpha = nt.nodes.new("CompositorNodeSetAlpha")
+            set_prop_or_socket(set_alpha, "mode", "Type", "REPLACE_ALPHA")
+            nt.links.new(glow_rgb_socket, set_alpha.inputs["Image"])
+            nt.links.new(alpha_union.outputs["Value"], set_alpha.inputs["Alpha"])
+            final_socket = set_alpha.outputs["Image"]
+        except (KeyError, RuntimeError, AttributeError, StopIteration, TypeError):
+            final_socket = glare.outputs["Image"]
+
+    nt.links.new(final_socket, out_node.inputs[0])
 
 
 def add_animated_camera(scene, start_loc, end_loc, frame_start, frame_end, target_loc=(0.0, 0.0, 0.0), lens=50.0):
@@ -432,9 +559,11 @@ def build_title_3d(scene, cfg):
     accent = cfg.get("accentRgb") or [0.04, 0.50, 0.94]
     bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
     material_preset = cfg.get("material") or "metallic"
+    tracking = float(cfg["tracking"]) if cfg.get("tracking") is not None else 1.05
     text_scale = float(cfg.get("textScale") or 1.0)
     y_offset = float(cfg.get("yOffset") or 0.0)
-    setup_world(scene, bg_rgb, bool(cfg["transparent"]))
+    is_transparent = bool(cfg["transparent"])
+    setup_world(scene, bg_rgb, is_transparent)
 
     font_curve = bpy.data.curves.new(type="FONT", name="BayaanHeroTitle")
     font_curve.body = cfg.get("text") or "BAYAAN"
@@ -443,6 +572,8 @@ def build_title_3d(scene, cfg):
         font_curve.font = bpy.data.fonts.load(font_path, check_existing=True)
     font_curve.align_x = "CENTER"
     font_curve.align_y = "CENTER"
+    if hasattr(font_curve, "space_character"):
+        font_curve.space_character = tracking
     font_curve.extrude = 0.14
     font_curve.bevel_depth = 0.025
     font_curve.bevel_resolution = 4
@@ -467,12 +598,12 @@ def build_title_3d(scene, cfg):
             bsdf.inputs["Roughness"].default_value = 0.55
         elif material_preset == "emissive":
             bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
-            bsdf.inputs["Metallic"].default_value = 0.15
-            bsdf.inputs["Roughness"].default_value = 0.30
+            bsdf.inputs["Metallic"].default_value = 0.12
+            bsdf.inputs["Roughness"].default_value = 0.25
             if "Emission Color" in bsdf.inputs:
                 bsdf.inputs["Emission Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
             if "Emission Strength" in bsdf.inputs:
-                bsdf.inputs["Emission Strength"].default_value = 1.6
+                bsdf.inputs["Emission Strength"].default_value = 8.0
         elif material_preset == "light":
             lifted = (
                 min(1.0, accent[0] * 0.45 + 0.55),
@@ -489,13 +620,40 @@ def build_title_3d(scene, cfg):
                 bsdf.inputs["Emission Strength"].default_value = 0.30
         else:
             bsdf.inputs["Base Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
-            bsdf.inputs["Metallic"].default_value = 0.85
-            bsdf.inputs["Roughness"].default_value = 0.22
+            bsdf.inputs["Metallic"].default_value = 0.88
+            bsdf.inputs["Roughness"].default_value = 0.20
     font_obj.data.materials.append(mat)
 
-    add_area_light(scene, "KeyLight", (-3.2, -3.5, 3.0), (52, 0, -40), 260.0, 3.5, (1.0, 0.98, 0.95))
-    add_area_light(scene, "RimLight", (3.5, 2.5, 2.4), (65, 0, 130), 220.0, 2.5, tuple(accent))
-    add_area_light(scene, "FillLight", (2.8, -4.0, -1.2), (105, 0, 32), 70.0, 4.0, (0.75, 0.85, 1.0))
+    add_area_light(scene, "KeyLight", (-3.2, -3.5, 3.0), (52, 0, -40), 260.0, 3.5, (1.0, 0.98, 0.95), visible_camera=False)
+    add_area_light(scene, "RimLight", (3.5, 2.5, 2.4), (65, 0, 130), 220.0, 2.5, tuple(accent), visible_camera=False)
+    add_area_light(scene, "FillLight", (2.8, -4.0, -1.2), (105, 0, 32), 70.0, 4.0, (0.75, 0.85, 1.0), visible_camera=False)
+
+    if material_preset == "metallic":
+        # Studio reflection cards so metallic gold/chrome bevels gleam instead of reflecting pitch-black emptiness.
+        add_area_light(
+            scene,
+            "MetallicCardTop",
+            (0.0, -2.6, 3.4),
+            (38, 0, 0),
+            620.0,
+            6.0,
+            (1.0, 0.98, 0.94),
+            size_y=2.6,
+            visible_camera=False,
+        )
+        add_area_light(
+            scene,
+            "MetallicCardSide",
+            (4.2, -2.8, 0.6),
+            (80, 0, 56),
+            440.0,
+            2.4,
+            (0.92, 0.96, 1.0),
+            size_y=5.0,
+            visible_camera=False,
+        )
+    elif material_preset == "emissive":
+        add_emissive_fog_glow_compositor(scene, is_transparent)
 
     add_animated_camera(
         scene,
@@ -516,55 +674,59 @@ def build_device_stage(scene, cfg):
     bg_rgb = cfg.get("bgRgb") or [0.004, 0.006, 0.012]
     framing = cfg.get("framing") or "hero"
     lighting = cfg.get("lighting") or "dark"
+    is_transparent = bool(cfg["transparent"])
     world_rgb = bg_rgb
     if lighting == "bright" and cfg.get("bgRgb") is None:
         world_rgb = [0.22, 0.24, 0.28]
     elif lighting == "studio" and cfg.get("bgRgb") is None:
         world_rgb = [0.025, 0.032, 0.048]
-    setup_world(scene, world_rgb, bool(cfg["transparent"]))
+    setup_world(scene, world_rgb, is_transparent)
 
-    # Studio floor (omitted when transparent so alpha stays clean).
-    if not cfg["transparent"]:
-        bpy.ops.mesh.primitive_plane_add(size=18.0, location=(0.0, 0.0, -1.15))
+    # Subtle brushed dark studio floor plane for soft specular bounce reflection (omitted when transparent).
+    if not is_transparent:
+        bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0.0, 0.0, -1.12))
         floor = bpy.context.active_object
         floor_mat = bpy.data.materials.new("StudioFloor")
         if bpy.app.version < (5, 0, 0):
             floor_mat.use_nodes = True
         bsdf = floor_mat.node_tree.nodes.get("Principled BSDF")
         if bsdf:
-            floor_mul = 2.0 if lighting == "bright" else (1.6 if lighting == "studio" else 1.4)
+            floor_mul = 1.9 if lighting == "bright" else (1.7 if lighting == "studio" else 1.5)
+            floor_lift = 0.012 if lighting != "bright" else 0.02
             bsdf.inputs["Base Color"].default_value = (
-                min(1.0, world_rgb[0] * floor_mul),
-                min(1.0, world_rgb[1] * floor_mul),
-                min(1.0, world_rgb[2] * floor_mul),
+                min(1.0, world_rgb[0] * floor_mul + floor_lift),
+                min(1.0, world_rgb[1] * floor_mul + floor_lift),
+                min(1.0, world_rgb[2] * floor_mul + floor_lift * 1.15),
                 1.0,
             )
-            bsdf.inputs["Roughness"].default_value = 0.25
-            bsdf.inputs["Metallic"].default_value = 0.2
+            bsdf.inputs["Roughness"].default_value = 0.22
+            bsdf.inputs["Metallic"].default_value = 0.25
         floor.data.materials.append(floor_mat)
 
-    # Outer bezel slab (16:9 ratio).
+    # Outer beveled metallic hardware slab (16:9 ratio).
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.0))
     bezel = bpy.context.active_object
-    bezel.scale = (3.35, 0.12, 1.92)
+    bezel.scale = (3.35, 0.16, 1.92)
     bpy.ops.object.transform_apply(scale=True)
     bev = bezel.modifiers.new(name="Bevel", type="BEVEL")
-    bev.width = 0.03
-    bev.segments = 4
+    bev.width = 0.042
+    bev.segments = 5
 
     bezel_mat = bpy.data.materials.new("DeviceBezel")
     if bpy.app.version < (5, 0, 0):
         bezel_mat.use_nodes = True
     bsdf = bezel_mat.node_tree.nodes.get("Principled BSDF")
     if bsdf:
-        bezel_color = (0.14, 0.15, 0.17, 1.0) if lighting == "bright" else (0.045, 0.052, 0.068, 1.0)
+        bezel_color = (0.26, 0.28, 0.31, 1.0) if lighting == "bright" else (0.14, 0.155, 0.185, 1.0)
         bsdf.inputs["Base Color"].default_value = bezel_color
-        bsdf.inputs["Metallic"].default_value = 0.88
-        bsdf.inputs["Roughness"].default_value = 0.18
+        bsdf.inputs["Metallic"].default_value = 0.86
+        bsdf.inputs["Roughness"].default_value = 0.24
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = 0.25
     bezel.data.materials.append(bezel_mat)
 
-    # Emissive 16:9 display plane in front of bezel.
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, -0.065, 0.0), rotation=(math.radians(90), 0.0, 0.0))
+    # Emissive 16:9 display plane recessed cleanly on front of bezel.
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, -0.082, 0.0), rotation=(math.radians(90), 0.0, 0.0))
     screen = bpy.context.active_object
     screen.scale = (3.16, 1.78, 1.0)
     bpy.ops.object.transform_apply(scale=True)
@@ -599,26 +761,34 @@ def build_device_stage(scene, cfg):
         emit.inputs["Color"].default_value = (accent[0], accent[1], accent[2], 1.0)
     screen.data.materials.append(screen_mat)
 
+    # Studio rim softboxes (left & right vertical AREA kickers) + overhead key softbox + back floor bounce.
+    rim_accent = (
+        min(1.0, accent[0] * 0.65 + 0.35),
+        min(1.0, accent[1] * 0.65 + 0.35),
+        min(1.0, accent[2] * 0.65 + 0.35),
+    )
     if lighting == "bright":
-        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.8), (38, 0, 0), 520.0, 5.0, (1.0, 1.0, 1.0))
-        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 260.0, 3.0, tuple(accent))
-        add_area_light(scene, "FrontFill", (-3.2, -4.5, 0.8), (78, 0, -34), 240.0, 4.5, (0.95, 0.97, 1.0))
+        top_e, left_e, right_e, fill_e, back_e = 620.0, 420.0, 420.0, 260.0, 320.0
     elif lighting == "studio":
-        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 360.0, 4.5, (1.0, 1.0, 1.0))
-        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 240.0, 2.8, tuple(accent))
-        add_area_light(scene, "FrontFill", (-3.0, -4.2, 0.5), (82, 0, -32), 130.0, 4.0, (0.85, 0.92, 1.0))
+        top_e, left_e, right_e, fill_e, back_e = 460.0, 380.0, 380.0, 160.0, 240.0
     else:
-        add_area_light(scene, "SoftboxTop", (0.0, -2.5, 3.6), (38, 0, 0), 260.0, 4.0, (1.0, 1.0, 1.0))
-        add_area_light(scene, "RimAccent", (3.6, 1.8, 1.6), (70, 0, 125), 220.0, 2.5, tuple(accent))
-        add_area_light(scene, "FrontFill", (-2.8, -4.2, 0.4), (82, 0, -30), 65.0, 3.5, (0.78, 0.88, 1.0))
+        top_e, left_e, right_e, fill_e, back_e = 360.0, 340.0, 340.0, 110.0, 190.0
+
+    add_area_light(scene, "SoftboxTop", (0.0, -2.0, 3.8), (30, 0, 0), top_e, 5.5, (1.0, 0.99, 0.98), size_y=2.4, visible_camera=False)
+    add_area_light(scene, "RimLeft", (-4.4, 0.95, 1.15), (76, 0, -108), left_e, 1.2, (0.90, 0.95, 1.0), size_y=2.2, visible_camera=False)
+    add_area_light(scene, "RimRight", (4.4, 0.95, 1.15), (76, 0, 108), right_e, 1.2, rim_accent, size_y=2.2, visible_camera=False)
+    add_area_light(scene, "FrontFill", (-2.6, -4.6, 0.85), (80, 0, -28), fill_e, 4.0, (0.88, 0.93, 1.0), size_y=2.4, visible_camera=False)
+    add_area_light(scene, "BackGlow", (0.0, 3.2, 1.8), (54, 0, 180), back_e, 5.0, rim_accent, size_y=2.0, visible_camera=False)
 
     if framing == "macro":
-        start_loc, end_loc, lens = (-1.15, -5.2, 0.35), (0.35, -4.35, 0.12), 50.0
+        # Close dramatic 3/4 angle showcasing beveled metallic corner + glowing screen UI without flat cropping.
+        start_loc, end_loc, target_loc, lens = (-3.15, -4.25, 1.12), (-2.40, -3.85, 0.78), (-0.72, 0.0, 0.24), 46.0
     elif framing == "wide":
-        start_loc, end_loc, lens = (-1.65, -7.8, 0.65), (0.50, -7.0, 0.25), 40.0
+        # Wide architectural studio showcase showing full floating device + expansive floor reflection.
+        start_loc, end_loc, target_loc, lens = (-2.10, -8.80, 0.90), (0.65, -7.85, 0.40), (0.0, 0.0, -0.18), 36.0
     else:
-        # "hero": full beveled 16:9 hardware slab cleanly framed with specular rim and zero edge crop.
-        start_loc, end_loc, lens = (-1.35, -6.3, 0.45), (0.40, -5.55, 0.18), 45.0
+        # "hero": full beveled 16:9 chassis + screen + soft floor reflection framed at ~60-65% frame height.
+        start_loc, end_loc, target_loc, lens = (-1.55, -6.75, 0.55), (0.45, -6.15, 0.25), (0.0, 0.0, -0.10), 42.0
 
     add_animated_camera(
         scene,
@@ -626,7 +796,7 @@ def build_device_stage(scene, cfg):
         end_loc,
         cfg["frameStart"],
         cfg["frameEnd"],
-        (0.0, 0.0, 0.0),
+        target_loc,
         lens=lens,
     )
     return scene
@@ -752,22 +922,26 @@ def main():
     if mode == "preset":
         preset = cfg.get("preset")
         is_draft = bool(cfg.get("draft"))
+        requested_engine = cfg.get("renderEngine") or cfg.get("engine") or "cycles"
         if preset == "title-3d":
             scene = build_title_3d(scene, cfg)
-            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
+            set_render_engine(scene, requested_engine, cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
         elif preset == "device-stage":
             scene = build_device_stage(scene, cfg)
-            set_render_engine(scene, cfg["engine"], cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
+            set_render_engine(scene, requested_engine, cfg.get("samples", 32), cfg.get("device", "auto"), draft=is_draft)
         elif preset == "filmic-grade":
             scene = build_filmic_grade(scene, cfg)
             set_render_engine(scene, "cycles", 1, "cpu", force_cycles_cpu=True)
         else:
             raise RuntimeError(f"Unknown preset: {preset}")
         set_color_management(scene, cfg.get("look") or "agx")
+        if preset == "filmic-grade" and cfg.get("exposure") is not None and hasattr(scene.view_settings, "exposure"):
+            scene.view_settings.exposure = float(cfg["exposure"])
     elif mode == "blend":
         is_draft = bool(cfg.get("draft"))
-        if cfg["engine"] != "auto":
-            set_render_engine(scene, cfg["engine"], cfg.get("samples"), cfg.get("device"), draft=is_draft)
+        requested_engine = cfg.get("renderEngine") or cfg["engine"]
+        if requested_engine != "auto":
+            set_render_engine(scene, requested_engine, cfg.get("samples"), cfg.get("device"), draft=is_draft)
         elif cfg.get("samples") is not None or cfg.get("device") is not None or is_draft:
             apply_samples_and_device(scene, cfg.get("samples"), cfg.get("device"), draft=is_draft)
         if cfg.get("look"):
@@ -776,7 +950,16 @@ def main():
         raise RuntimeError(f"Unsupported driver mode: {mode}")
 
     configure_output(scene, cfg)
-    bpy.ops.render.render(animation=True)
+    try:
+        bpy.ops.render.render(animation=True)
+    except RuntimeError as exc:
+        msg = str(exc).lower()
+        if scene.render.engine != "CYCLES" and any(k in msg for k in ("display", "opengl", "egl", "vulkan", "ghost", "gpu")):
+            set_render_engine(scene, "cycles", cfg.get("samples", 32), cfg.get("device", "auto"), draft=bool(cfg.get("draft")))
+            configure_output(scene, cfg)
+            bpy.ops.render.render(animation=True)
+        else:
+            raise
 
 
 if __name__ == "__main__":

@@ -51,6 +51,9 @@ export interface CutoutDeps {
   mattingDetect: Partial<MattingDetectDeps>;
 }
 
+export const cutoutSafeZoneSchema = z.enum(['top', 'left', 'right', 'bottom']);
+export type CutoutSafeZone = z.infer<typeof cutoutSafeZoneSchema>;
+
 export const cutoutSubjectBboxSchema = z.object({
   /** Normalized [0..1] left edge of foreground subject. */
   x: z.number().min(0).max(1),
@@ -68,6 +71,14 @@ export const cutoutSubjectBboxSchema = z.object({
   suggestedTextY: z.number().int().min(0),
   /** Recommended `--y-offset` for `bayaan vfx render --preset title-3d` behind-subject placement. */
   suggestedBlenderYOffset: z.number().min(-2).max(2),
+  /** Normalized [0..1] horizontal center of the foreground subject. */
+  centerX: z.number().min(0).max(1).optional(),
+  /** Recommended `--scale` in [0.75, 1.35] for `bayaan vfx render --preset title-3d`. */
+  suggestedScale: z.number().min(0.75).max(1.35).optional(),
+  /** Recommended `--tracking` in [1.0, 1.6] for `bayaan vfx render --preset title-3d`. */
+  suggestedTracking: z.number().min(1).max(1.6).optional(),
+  /** Clearest open quadrant around the subject for non-occluded HUD/titles. */
+  safeZone: cutoutSafeZoneSchema.optional(),
 });
 
 export type CutoutSubjectBbox = z.infer<typeof cutoutSubjectBboxSchema>;
@@ -88,6 +99,116 @@ export const cutoutResultSchema = z.object({
 });
 
 export type CutoutResult = z.infer<typeof cutoutResultSchema>;
+
+function buildSubjectBbox(
+  rawX: number,
+  rawY: number,
+  rawWidth: number,
+  rawHeight: number,
+  rawCoverage: number,
+  outputHeight: number,
+): CutoutSubjectBbox {
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+  const x = r4(clamp01(rawX));
+  const y = r4(clamp01(rawY));
+  const width = r4(clamp01(Math.min(rawWidth, 1 - x)));
+  const height = r4(clamp01(Math.min(rawHeight, 1 - y)));
+  const coverage = r4(clamp01(rawCoverage));
+  const headTopY = y;
+  const targetNormY = Math.max(0.08, Math.min(0.42, y + height * 0.16));
+  const suggestedTextY = Math.max(0, Math.round(outputHeight * targetNormY));
+  const suggestedBlenderYOffset = r2(Math.max(-1.5, Math.min(1.5, (0.5 - targetNormY) * 1.8)));
+
+  const centerX = r4(clamp01(x + width / 2));
+
+  // Scale down gently for wide/close-up subjects or low headroom (headTopY < 0.15) so center letters aren't swallowed.
+  let rawScale = 1.18 - width * 0.55;
+  if (headTopY < 0.15) {
+    rawScale -= (0.15 - headTopY) * 1.2;
+  } else if (headTopY >= 0.3 && width < 0.35) {
+    rawScale += 0.08;
+  }
+  const suggestedScale = r2(Math.max(0.75, Math.min(1.35, rawScale)));
+
+  // Widen letter tracking when a centered subject occupies the middle horizontal third (0.4..0.6).
+  const occupiesMiddleThird = x < 0.4 && x + width > 0.6;
+  const rawTracking = occupiesMiddleThird
+    ? 1.15 + Math.min(0.45, width * 0.65 + (headTopY < 0.2 ? 0.08 : 0))
+    : 1.0;
+  const suggestedTracking = r2(Math.max(1.0, Math.min(1.6, rawTracking)));
+
+  let safeZone: CutoutSafeZone;
+  if (headTopY >= 0.25) {
+    safeZone = 'top';
+  } else if (centerX > 0.55) {
+    safeZone = 'left';
+  } else if (centerX < 0.45) {
+    safeZone = 'right';
+  } else {
+    safeZone = 'bottom';
+  }
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    coverage,
+    headTopY,
+    suggestedTextY,
+    suggestedBlenderYOffset,
+    centerX,
+    suggestedScale,
+    suggestedTracking,
+    safeZone,
+  };
+}
+
+function medianValue(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid]!;
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+/** Picks 3 representative matte sample timestamps (25%, 50%, 75%) or 1 frame for short clips (< 0.3s). */
+export function selectSubjectBboxTimestamps(duration: number): number[] {
+  if (!Number.isFinite(duration) || duration <= 0.1) return [0];
+  if (duration < 0.3) return [roundSeconds(duration * 0.5, 3)];
+  return [
+    roundSeconds(duration * 0.25, 3),
+    roundSeconds(duration * 0.5, 3),
+    roundSeconds(duration * 0.75, 3),
+  ];
+}
+
+/** Aggregates multi-frame subject bounding boxes via per-edge median so single outlier frames don't misframe subjects. */
+export function aggregateSubjectBboxes(
+  samples: readonly CutoutSubjectBbox[],
+  outputHeight: number,
+): CutoutSubjectBbox | null {
+  if (samples.length === 0) return null;
+  if (samples.length === 1) {
+    const s = samples[0]!;
+    return buildSubjectBbox(s.x, s.y, s.width, s.height, s.coverage, outputHeight);
+  }
+  const left = medianValue(samples.map((s) => s.x));
+  const right = medianValue(samples.map((s) => s.x + s.width));
+  const top = medianValue(samples.map((s) => s.y));
+  const bottom = medianValue(samples.map((s) => s.y + s.height));
+  const coverage = medianValue(samples.map((s) => s.coverage));
+  return buildSubjectBbox(
+    left,
+    top,
+    Math.max(0, right - left),
+    Math.max(0, bottom - top),
+    coverage,
+    outputHeight,
+  );
+}
 
 /** Computes normalized foreground subject bounds and behind-subject typography hints from a grayscale matte frame. */
 export function computeSubjectBboxFromGrayFrame(
@@ -119,26 +240,14 @@ export function computeSubjectBboxFromGrayFrame(
   }
   if (fgCount === 0 || maxX < minX || maxY < minY) return null;
 
-  const r4 = (v: number) => Math.round(v * 10000) / 10000;
-  const x = r4(minX / sampleWidth);
-  const y = r4(minY / sampleHeight);
-  const width = r4((maxX - minX + 1) / sampleWidth);
-  const height = r4((maxY - minY + 1) / sampleHeight);
-  const coverage = r4(fgCount / total);
-  const targetNormY = Math.max(0.08, Math.min(0.42, y + height * 0.16));
-  const suggestedTextY = Math.max(0, Math.round(outputHeight * targetNormY));
-  const suggestedBlenderYOffset = Math.round(Math.max(-1.5, Math.min(1.5, (0.5 - targetNormY) * 1.8)) * 100) / 100;
-
-  return {
-    x,
-    y,
-    width,
-    height,
-    coverage,
-    headTopY: y,
-    suggestedTextY,
-    suggestedBlenderYOffset,
-  };
+  return buildSubjectBbox(
+    minX / sampleWidth,
+    minY / sampleHeight,
+    (maxX - minX + 1) / sampleWidth,
+    (maxY - minY + 1) / sampleHeight,
+    fgCount / total,
+    outputHeight,
+  );
 }
 
 const COLOR_PRESETS: Record<string, string> = {
@@ -707,32 +816,36 @@ export async function generateCutout(
 
     const matteInfo = await probeMedia(tools, stagedOut);
 
-    // Best-effort subject bounding-box telemetry from the midpoint matte frame (takes ~20ms).
+    // Best-effort multi-frame subject bounding-box telemetry (25%, 50%, 75% timestamps; 1 frame for < 0.3s clips).
     let subjectBbox: CutoutSubjectBbox | null = null;
     try {
       const sampleW = 160;
       const sampleH = 90;
-      const samplePath = path.join(tempDir, 'matte-sample.gray');
-      const midS = matteInfo.duration > 0.1 ? roundSeconds(matteInfo.duration * 0.5, 3) : 0;
-      const sampleArgs = [
-        ...(midS > 0 ? ['-ss', String(midS)] : []),
-        '-i',
-        stagedOut,
-        '-frames:v',
-        '1',
-        '-vf',
-        `scale=${sampleW}:${sampleH}:flags=area,scale=out_range=pc,format=gray`,
-        '-f',
-        'rawvideo',
-        samplePath,
-      ];
-      const sampleRes = await deps.exec(tools.ffmpeg, ['-v', 'error', '-nostdin', '-y', ...sampleArgs]);
-      if (sampleRes.exitCode === 0) {
-        const buf = await readFile(samplePath).catch(() => null);
-        if (buf && buf.length >= sampleW * sampleH) {
-          subjectBbox = computeSubjectBboxFromGrayFrame(buf, sampleW, sampleH, matteInfo.height);
-        }
-      }
+      const timestamps = selectSubjectBboxTimestamps(matteInfo.duration);
+      const frameSamples = await Promise.all(
+        timestamps.map(async (ts, idx): Promise<CutoutSubjectBbox | null> => {
+          const samplePath = path.join(tempDir, `matte-sample-${idx}.gray`);
+          const sampleArgs = [
+            ...(ts > 0 ? ['-ss', String(ts)] : []),
+            '-i',
+            stagedOut,
+            '-frames:v',
+            '1',
+            '-vf',
+            `scale=${sampleW}:${sampleH}:flags=area,scale=out_range=pc,format=gray`,
+            '-f',
+            'rawvideo',
+            samplePath,
+          ];
+          const sampleRes = await deps.exec(tools.ffmpeg, ['-v', 'error', '-nostdin', '-y', ...sampleArgs]);
+          if (sampleRes.exitCode !== 0) return null;
+          const buf = await readFile(samplePath).catch(() => null);
+          if (!buf || buf.length < sampleW * sampleH) return null;
+          return computeSubjectBboxFromGrayFrame(buf, sampleW, sampleH, matteInfo.height);
+        }),
+      );
+      const validSamples = frameSamples.filter((s): s is CutoutSubjectBbox => s !== null);
+      subjectBbox = aggregateSubjectBboxes(validSamples, matteInfo.height);
     } catch {
       subjectBbox = null;
     }

@@ -18,6 +18,7 @@ import {
   VFX_DEVICE_LIGHTINGS,
   VFX_PRESETS,
   VFX_PRESET_IDS,
+  VFX_RENDER_ENGINES,
   VFX_TITLE_MATERIALS,
   buildBlenderArgs,
   parseBlenderMajorVersion,
@@ -42,6 +43,7 @@ export interface VfxRenderOptions {
   fromFrame?: string;
   toFrame?: string;
   engine?: string;
+  renderEngine?: string;
   samples?: string;
   device?: string;
   look?: string;
@@ -50,6 +52,7 @@ export interface VfxRenderOptions {
   text?: string;
   font?: string;
   material?: string;
+  tracking?: string;
   scale?: string;
   yOffset?: string;
   framing?: string;
@@ -58,6 +61,7 @@ export interface VfxRenderOptions {
   bg?: string;
   texture?: string;
   input?: string;
+  exposure?: string;
   bloom?: string;
   dispersion?: string;
   vignette?: string;
@@ -321,11 +325,6 @@ export async function renderVfx(
   const mode: 'preset' | 'blend' | 'script' =
     options.preset !== undefined ? 'preset' : options.blend !== undefined ? 'blend' : 'script';
   const preset = options.preset !== undefined ? parsePreset(options.preset) : null;
-  const transparent = Boolean(options.transparent);
-
-  if (preset === 'filmic-grade' && transparent) {
-    throw new BayaanError('`--preset filmic-grade` operates on an opaque video input and cannot be combined with `--transparent`.');
-  }
 
   if (options.duration !== undefined && options.toFrame !== undefined) {
     throw new BayaanError('Cannot combine --duration with --to-frame; specify either --duration or --to-frame.');
@@ -338,6 +337,15 @@ export async function renderVfx(
   const outExt = path.extname(outPath).toLowerCase();
   if (outExt !== '.mp4' && outExt !== '.mov' && outExt !== '.webm') {
     throw new BayaanError(`--out must end with ".mp4", ".mov", or ".webm" (got ${options.out}).`);
+  }
+  // Auto-enable alpha transparency for title-3d .mov overlays unless explicitly overridden (e.g. transparent: false).
+  const transparent =
+    options.transparent !== undefined
+      ? Boolean(options.transparent)
+      : preset === 'title-3d' && outExt === '.mov';
+
+  if (preset === 'filmic-grade' && transparent) {
+    throw new BayaanError('`--preset filmic-grade` operates on an opaque video input and cannot be combined with `--transparent`.');
   }
   if (transparent && outExt === '.mp4') {
     throw new BayaanError('`--transparent` requires an alpha-capable container: use `.mov` (ProRes 4444) or `.webm` (VP9), not `.mp4`.');
@@ -406,7 +414,20 @@ export async function renderVfx(
     if (await isSameFile(inputPath, outPath)) throw new BayaanError('--out cannot overwrite --input.');
   }
 
-  const engine = parseEnum(options.engine, '--engine', ['auto', 'eevee', 'cycles'] as const, 'auto');
+  const explicitRenderEngine =
+    options.renderEngine !== undefined
+      ? parseEnum(options.renderEngine, '--render-engine', VFX_RENDER_ENGINES, 'cycles')
+      : undefined;
+  const rawEngine = parseEnum(options.engine, '--engine', ['auto', 'eevee', 'cycles'] as const, 'auto');
+  if (explicitRenderEngine !== undefined && rawEngine !== 'auto' && rawEngine !== explicitRenderEngine) {
+    throw new BayaanError(
+      `Conflicting --engine "${rawEngine}" and --render-engine "${explicitRenderEngine}"; specify only one or use matching values.`,
+    );
+  }
+  const renderEngine =
+    explicitRenderEngine ?? (rawEngine === 'eevee' ? 'eevee' : mode === 'blend' ? undefined : 'cycles');
+  const engine: 'auto' | 'eevee' | 'cycles' =
+    explicitRenderEngine ?? (rawEngine !== 'auto' ? rawEngine : mode === 'blend' ? 'auto' : 'cycles');
   const draft = Boolean(options.draft);
   const useCache = Boolean(options.cache);
   // In --blend mode, omit samples/device/look unless explicitly requested so the .blend file's authored settings stay intact.
@@ -433,6 +454,7 @@ export async function renderVfx(
         : defaultSamples;
   const crf = parseIntInRange(options.crf, '--crf', 18, 0, 51);
   const timeoutMs = parseBlenderTimeoutMs(options.timeout, deps.env);
+  const exposure = parseFloatInRange(options.exposure, '--exposure', 0, -3, 3);
   const bloom = parseFloatInRange(options.bloom, '--bloom', 0.35, 0, 1);
   const dispersion = parseFloatInRange(options.dispersion, '--dispersion', 0.004, 0, 0.05);
   const vignette = parseFloatInRange(options.vignette, '--vignette', 0.2, 0, 1);
@@ -440,6 +462,12 @@ export async function renderVfx(
     options.material !== undefined
       ? parseEnum(options.material, '--material', VFX_TITLE_MATERIALS, 'metallic')
       : undefined;
+  const tracking =
+    options.tracking !== undefined
+      ? parseFloatInRange(options.tracking, '--tracking', 1.05, 0.5, 3)
+      : preset === 'title-3d'
+        ? 1.05
+        : undefined;
   const textScale =
     options.scale !== undefined ? parseFloatInRange(options.scale, '--scale', 1, 0.2, 3) : undefined;
   const yOffset =
@@ -584,6 +612,7 @@ export async function renderVfx(
     frameEnd,
     transparent,
     engine,
+    ...(renderEngine !== undefined ? { renderEngine } : {}),
     ...(samples !== undefined ? { samples } : {}),
     ...(device !== undefined ? { device } : {}),
     ...(look !== undefined ? { look } : {}),
@@ -591,6 +620,7 @@ export async function renderVfx(
     ...(options.text !== undefined ? { text: options.text } : {}),
     ...(fontPath ? { fontPath } : {}),
     ...(material !== undefined ? { material } : {}),
+    ...(tracking !== undefined ? { tracking } : {}),
     ...(textScale !== undefined ? { textScale } : {}),
     ...(yOffset !== undefined ? { yOffset } : {}),
     ...(framing !== undefined ? { framing } : {}),
@@ -599,6 +629,7 @@ export async function renderVfx(
     ...(preset === 'device-stage' && (lighting === 'studio' || lighting === 'bright') && isDefaultBg ? {} : { bgRgb }),
     ...(texturePath ? { texturePath } : {}),
     ...(inputPath ? { inputPath } : {}),
+    exposure,
     bloom,
     dispersion,
     vignette,

@@ -62,6 +62,8 @@
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
     "  timeline                       Edit scene timing and linked audio",
     "  audio                          Profile tracks and build timeline-linked score and effects",
+    "  beats [options] <media>        Detect beat onsets, BPM, and audio dynamics from any audio or video file (outputs",
+    "                                 beats.json)",
     "  music                          Discover music metadata online (explicit opt-in)",
     "  sfx                            Discover sound effect and Foley metadata online (explicit opt-in)",
     "  tracks <files...>              Profile audio streams across raw multi-track media files (silent, duplicate, or",
@@ -1119,6 +1121,40 @@
                     ],
                     "additionalProperties": false
                   },
+                  "snappedCuts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "clipId": {
+                          "type": "string"
+                        },
+                        "originalS": {
+                          "type": "number"
+                        },
+                        "snappedS": {
+                          "type": "number"
+                        },
+                        "deltaS": {
+                          "type": "number"
+                        },
+                        "beatStrength": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "clipId",
+                        "originalS",
+                        "snappedS",
+                        "deltaS",
+                        "beatStrength"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "warnings": {
                     "type": "array",
                     "items": {
@@ -1451,6 +1487,40 @@
                     ],
                     "additionalProperties": false
                   },
+                  "snappedCuts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "clipId": {
+                          "type": "string"
+                        },
+                        "originalS": {
+                          "type": "number"
+                        },
+                        "snappedS": {
+                          "type": "number"
+                        },
+                        "deltaS": {
+                          "type": "number"
+                        },
+                        "beatStrength": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "clipId",
+                        "originalS",
+                        "snappedS",
+                        "deltaS",
+                        "beatStrength"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "warnings": {
                     "type": "array",
                     "items": {
@@ -1710,6 +1780,30 @@
           "default": null,
           "choices": null,
           "description": "use an edit.json graph for timing instead of src/timeline.ts"
+        },
+        {
+          "flags": "--snap-beats <file>",
+          "long": "--snap-beats",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional beats.json path to snap --edit cuts to strong beats identically to composite"
+        },
+        {
+          "flags": "--snap-tolerance <seconds>",
+          "long": "--snap-tolerance",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "maximum seconds to shift a cut when --snap-beats is set (default: 0.45)"
         }
       ],
       "help": [
@@ -1718,10 +1812,12 @@
         "Compile score, SFX, dialogue and credits against src/timeline.ts or --edit .bayaan/edit.json",
         "",
         "Options:",
-        "  --project <dir>  project directory (default: \".\")",
-        "  --config <file>  project-relative JSON recipe (default: \".bayaan/audio.json\")",
-        "  --edit <file>    use an edit.json graph for timing instead of src/timeline.ts",
-        "  -h, --help       display help for command"
+        "  --project <dir>             project directory (default: \".\")",
+        "  --config <file>             project-relative JSON recipe (default: \".bayaan/audio.json\")",
+        "  --edit <file>               use an edit.json graph for timing instead of src/timeline.ts",
+        "  --snap-beats <file>         optional beats.json path to snap --edit cuts to strong beats identically to composite",
+        "  --snap-tolerance <seconds>  maximum seconds to shift a cut when --snap-beats is set (default: 0.45)",
+        "  -h, --help                  display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1833,6 +1929,40 @@
             ],
             "additionalProperties": false
           },
+          "snappedCuts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clipId": {
+                  "type": "string"
+                },
+                "originalS": {
+                  "type": "number"
+                },
+                "snappedS": {
+                  "type": "number"
+                },
+                "deltaS": {
+                  "type": "number"
+                },
+                "beatStrength": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "clipId",
+                "originalS",
+                "snappedS",
+                "deltaS",
+                "beatStrength"
+              ],
+              "additionalProperties": false
+            }
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -1847,6 +1977,220 @@
           "samples",
           "sections",
           "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "beats",
+      "description": "Detect beat onsets, BPM, and audio dynamics from any audio or video file (outputs beats.json)",
+      "arguments": [
+        {
+          "name": "media",
+          "description": "local audio (.wav, .mp3, .m4a, .flac) or video (.mp4, .mov) file",
+          "required": true,
+          "variadic": false,
+          "default": null,
+          "choices": null
+        }
+      ],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional JSON file path inside the project (e.g. .bayaan/beats.json)"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory for resolving --out (default: current directory)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan beats [options] <media>",
+        "",
+        "Detect beat onsets, BPM, and audio dynamics from any audio or video file (outputs beats.json)",
+        "",
+        "Arguments:",
+        "  media            local audio (.wav, .mp3, .m4a, .flac) or video (.mp4, .mov) file",
+        "",
+        "Options:",
+        "  --out <file>     optional JSON file path inside the project (e.g. .bayaan/beats.json)",
+        "  --project <dir>  project directory for resolving --out (default: current directory)",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "media": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "energy-envelope"
+          },
+          "audioStream": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "windowSeconds": {
+            "type": "number"
+          },
+          "bpm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "beatCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "beats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "strength": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "strength"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "dynamics": {
+            "type": "object",
+            "properties": {
+              "peak": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "time": {
+                        "type": "number"
+                      },
+                      "level": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "time",
+                      "level"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "swells": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "number"
+                    },
+                    "to": {
+                      "type": "number"
+                    },
+                    "startLevel": {
+                      "type": "number"
+                    },
+                    "endLevel": {
+                      "type": "number"
+                    },
+                    "gainDb": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "startLevel",
+                    "endLevel",
+                    "gainDb"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "silences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "number"
+                    },
+                    "to": {
+                      "type": "number"
+                    },
+                    "duration": {
+                      "type": "number"
+                    },
+                    "dropAfterAudio": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "duration",
+                    "dropAfterAudio"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "peak",
+              "swells",
+              "silences"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ok",
+          "media",
+          "method",
+          "audioStream",
+          "windowSeconds",
+          "bpm",
+          "beatCount",
+          "beats"
         ],
         "additionalProperties": false
       }
@@ -5610,6 +5954,30 @@
                     "type": "number",
                     "minimum": -2,
                     "maximum": 2
+                  },
+                  "centerX": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "suggestedScale": {
+                    "type": "number",
+                    "minimum": 0.75,
+                    "maximum": 1.35
+                  },
+                  "suggestedTracking": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1.6
+                  },
+                  "safeZone": {
+                    "type": "string",
+                    "enum": [
+                      "top",
+                      "left",
+                      "right",
+                      "bottom"
+                    ]
                   }
                 },
                 "required": [
@@ -5944,7 +6312,7 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats"
+          "description": "optional beats.json path (from bayaan beats/analyze) to snap internal clip cuts to strong beats"
         },
         {
           "flags": "--snap-tolerance <seconds>",
@@ -5957,6 +6325,18 @@
           "default": null,
           "choices": null,
           "description": "maximum seconds to shift a cut when --snap-beats is set (default: 0.45)"
+        },
+        {
+          "flags": "--loudnorm [targetLufs]",
+          "long": "--loudnorm",
+          "short": null,
+          "value": "optional",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "normalize output audio loudness via EBU R128 loudnorm (default -14 LUFS, range -30..-5)"
         }
       ],
       "help": [
@@ -5970,8 +6350,10 @@
         "  --project <dir>             project directory (default: current directory)",
         "  --engine <name>             compositor backend: auto, ffmpeg, or melt (default: \"auto\")",
         "  --crf <value>               x264 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
-        "  --snap-beats <file>         optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats",
+        "  --snap-beats <file>         optional beats.json path (from bayaan beats/analyze) to snap internal clip cuts to strong",
+        "                              beats",
         "  --snap-tolerance <seconds>  maximum seconds to shift a cut when --snap-beats is set (default: 0.45)",
+        "  --loudnorm [targetLufs]     normalize output audio loudness via EBU R128 loudnorm (default -14 LUFS, range -30..-5)",
         "  -h, --help                  display help for command"
       ],
       "jsonResult": {
@@ -6058,6 +6440,9 @@
               "additionalProperties": false
             }
           },
+          "loudnormTargetLufs": {
+            "type": "number"
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -6134,6 +6519,18 @@
           "default": null,
           "choices": null,
           "description": "emit project-relative media paths instead of file:// absolute URIs"
+        },
+        {
+          "flags": "--bake-mattes",
+          "long": "--bake-mattes",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "pre-bake matted overlays into ProRes 4444 alpha .mov clips in <out>-mattes/ for turnkey NLE transparency"
         }
       ],
       "help": [
@@ -6146,6 +6543,8 @@
         "  --edit <file>     path to edit graph JSON (default: \".bayaan/edit.json\")",
         "  --project <dir>   project directory (default: current directory)",
         "  --relative-paths  emit project-relative media paths instead of file:// absolute URIs",
+        "  --bake-mattes     pre-bake matted overlays into ProRes 4444 alpha .mov clips in <out>-mattes/ for turnkey NLE",
+        "                    transparency",
         "  -h, --help        display help for command"
       ],
       "jsonResult": {
@@ -6187,6 +6586,25 @@
           "format": {
             "type": "string",
             "const": "otio"
+          },
+          "bakedMattes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "overlayId": {
+                  "type": "string"
+                },
+                "src": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "overlayId",
+                "src"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -6484,7 +6902,19 @@
           "negate": false,
           "default": null,
           "choices": null,
-          "description": "render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)"
+          "description": "render transparent alpha background (auto-enabled for title-3d .mov; requires .mov or .webm)"
+        },
+        {
+          "flags": "--no-transparent",
+          "long": "--no-transparent",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": true,
+          "default": null,
+          "choices": null,
+          "description": "disable automatic transparent alpha background (e.g. opaque title-3d .mov)"
         },
         {
           "flags": "--width <px>",
@@ -6581,6 +7011,18 @@
           "default": "auto",
           "choices": null,
           "description": "Blender render engine: auto, eevee, or cycles"
+        },
+        {
+          "flags": "--render-engine <name>",
+          "long": "--render-engine",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "explicit Blender render backend: cycles or eevee"
         },
         {
           "flags": "--samples <count>",
@@ -6691,6 +7133,18 @@
           "description": "typography scale multiplier (0.2-3) for --preset title-3d"
         },
         {
+          "flags": "--tracking <factor>",
+          "long": "--tracking",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "letter spacing multiplier (0.5-3, default 1.05) for --preset title-3d"
+        },
+        {
           "flags": "--y-offset <units>",
           "long": "--y-offset",
           "short": null,
@@ -6775,6 +7229,18 @@
           "description": "input local video file (required for --preset filmic-grade)"
         },
         {
+          "flags": "--exposure <stops>",
+          "long": "--exposure",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "exposure compensation stops (-3 to 3, default 0) for --preset filmic-grade"
+        },
+        {
           "flags": "--bloom <amount>",
           "long": "--bloom",
           "short": null,
@@ -6853,44 +7319,48 @@
         "Render a Blender preset, .blend scene, or Python script headlessly into BT.709 MP4 or transparent alpha overlay",
         "",
         "Options:",
-        "  --out <file>           output .mp4, .mov, or .webm path inside the project",
-        "  --preset <name>        built-in preset: title-3d, device-stage, or filmic-grade",
-        "  --blend <file>         existing local .blend scene file to render headlessly",
-        "  --script <file>        project-local Blender Python (.py) script receiving --bayaan-config <json>",
-        "  --transparent          render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)",
-        "  --width <px>           output width in even pixels (64-7680; default: 1920 or --input width)",
-        "  --height <px>          output height in even pixels (64-4320; default: 1080 or --input height)",
-        "  --fps <fps>            frame rate (1-120; default: 30, --scene-id fps, or --input fps)",
-        "  --duration <seconds>   duration in seconds (>0 to 120; default: 4, --scene-id, or --input duration)",
-        "  --scene-id <id>        inherit fps and duration from a scene ID in src/timeline.ts",
-        "  --from-frame <frame>   explicit start frame (1-1000000)",
-        "  --to-frame <frame>     explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)",
-        "  --engine <name>        Blender render engine: auto, eevee, or cycles (default: \"auto\")",
-        "  --samples <count>      render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)",
-        "  --device <name>        Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless",
-        "                         set)",
-        "  --look <name>          color management view transform: agx, filmic, or standard (preset default: agx, omitted in",
-        "                         --blend mode unless set)",
-        "  --draft                fast preview mode: adaptive sampling, capped Cycles bounces, and 8 default samples",
-        "  --cache                reuse cached render output from .bayaan/cache/vfx/ when inputs and options match",
-        "  --text <label>         3D title text for --preset title-3d (default: \"BAYAAN\")",
-        "  --font <file>          custom .ttf/.otf/.woff font file for --preset title-3d",
-        "  --material <preset>    surface material preset for title-3d: metallic, matte, emissive, or light",
-        "  --scale <factor>       typography scale multiplier (0.2-3) for --preset title-3d",
-        "  --y-offset <units>     vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)",
-        "  --framing <mode>       camera framing preset for device-stage: hero, macro, or wide",
-        "  --lighting <mode>      studio lighting preset for device-stage: dark, studio, or bright",
-        "  --accent <hex>         accent hex color (#RRGGBB) for 3D presets (default: \"#38BDF8\")",
-        "  --bg <hex>             background hex color (#RRGGBB) when opaque (default: \"#090D16\")",
-        "  --texture <file>       local image/video texture for --preset device-stage screen",
-        "  --input <file>         input local video file (required for --preset filmic-grade)",
-        "  --bloom <amount>       optical Fog Glow bloom strength (0 to 1) for filmic-grade (default: \"0.35\")",
-        "  --dispersion <amount>  subtle lens chromatic dispersion (0 to 0.05) for filmic-grade (default: \"0.004\")",
-        "  --vignette <amount>    optical compositor vignette strength (0 to 1) for filmic-grade (default: \"0.2\")",
-        "  --crf <value>          H.264/VP9 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
-        "  --timeout <seconds>    Blender render timeout in seconds (10-86400; default: 3600 or BAYAAN_BLENDER_TIMEOUT_MS)",
-        "  --project <dir>        project directory (default: current directory)",
-        "  -h, --help             display help for command"
+        "  --out <file>            output .mp4, .mov, or .webm path inside the project",
+        "  --preset <name>         built-in preset: title-3d, device-stage, or filmic-grade",
+        "  --blend <file>          existing local .blend scene file to render headlessly",
+        "  --script <file>         project-local Blender Python (.py) script receiving --bayaan-config <json>",
+        "  --transparent           render transparent alpha background (auto-enabled for title-3d .mov; requires .mov or .webm)",
+        "  --no-transparent        disable automatic transparent alpha background (e.g. opaque title-3d .mov)",
+        "  --width <px>            output width in even pixels (64-7680; default: 1920 or --input width)",
+        "  --height <px>           output height in even pixels (64-4320; default: 1080 or --input height)",
+        "  --fps <fps>             frame rate (1-120; default: 30, --scene-id fps, or --input fps)",
+        "  --duration <seconds>    duration in seconds (>0 to 120; default: 4, --scene-id, or --input duration)",
+        "  --scene-id <id>         inherit fps and duration from a scene ID in src/timeline.ts",
+        "  --from-frame <frame>    explicit start frame (1-1000000)",
+        "  --to-frame <frame>      explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)",
+        "  --engine <name>         Blender render engine: auto, eevee, or cycles (default: \"auto\")",
+        "  --render-engine <name>  explicit Blender render backend: cycles or eevee",
+        "  --samples <count>       render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)",
+        "  --device <name>         Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless",
+        "                          set)",
+        "  --look <name>           color management view transform: agx, filmic, or standard (preset default: agx, omitted in",
+        "                          --blend mode unless set)",
+        "  --draft                 fast preview mode: adaptive sampling, capped Cycles bounces, and 8 default samples",
+        "  --cache                 reuse cached render output from .bayaan/cache/vfx/ when inputs and options match",
+        "  --text <label>          3D title text for --preset title-3d (default: \"BAYAAN\")",
+        "  --font <file>           custom .ttf/.otf/.woff font file for --preset title-3d",
+        "  --material <preset>     surface material preset for title-3d: metallic, matte, emissive, or light",
+        "  --scale <factor>        typography scale multiplier (0.2-3) for --preset title-3d",
+        "  --tracking <factor>     letter spacing multiplier (0.5-3, default 1.05) for --preset title-3d",
+        "  --y-offset <units>      vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)",
+        "  --framing <mode>        camera framing preset for device-stage: hero, macro, or wide",
+        "  --lighting <mode>       studio lighting preset for device-stage: dark, studio, or bright",
+        "  --accent <hex>          accent hex color (#RRGGBB) for 3D presets (default: \"#38BDF8\")",
+        "  --bg <hex>              background hex color (#RRGGBB) when opaque (default: \"#090D16\")",
+        "  --texture <file>        local image/video texture for --preset device-stage screen",
+        "  --input <file>          input local video file (required for --preset filmic-grade)",
+        "  --exposure <stops>      exposure compensation stops (-3 to 3, default 0) for --preset filmic-grade",
+        "  --bloom <amount>        optical Fog Glow bloom strength (0 to 1) for filmic-grade (default: \"0.35\")",
+        "  --dispersion <amount>   subtle lens chromatic dispersion (0 to 0.05) for filmic-grade (default: \"0.004\")",
+        "  --vignette <amount>     optical compositor vignette strength (0 to 1) for filmic-grade (default: \"0.2\")",
+        "  --crf <value>           H.264/VP9 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
+        "  --timeout <seconds>     Blender render timeout in seconds (10-86400; default: 3600 or BAYAAN_BLENDER_TIMEOUT_MS)",
+        "  --project <dir>         project directory (default: current directory)",
+        "  -h, --help              display help for command"
       ],
       "jsonResult": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { profileAudio } from './audio/profile.js';
 import { searchMusic, searchSfx } from './audio/search.js';
 import { buildAudio } from './commands/audio-build.js';
+import { runBeats, type BeatsOptions } from './commands/beats.js';
 import { flattenText } from './text.js';
 import { runAnalyze } from './commands/analyze.js';
 import { runAudit } from './commands/audit.js';
@@ -136,13 +137,29 @@ export function createProgram(): Command {
     .option('--project <dir>', 'project directory', '.')
     .option('--config <file>', 'project-relative JSON recipe', '.bayaan/audio.json')
     .option('--edit <file>', 'use an edit.json graph for timing instead of src/timeline.ts')
-    .action(async (options: { project: string; config: string; edit?: string }, command: Command) => {
+    .option('--snap-beats <file>', 'optional beats.json path to snap --edit cuts to strong beats identically to composite')
+    .option('--snap-tolerance <seconds>', 'maximum seconds to shift a cut when --snap-beats is set (default: 0.45)')
+    .action(async (options: { project: string; config: string; edit?: string; snapBeats?: string; snapTolerance?: string }, command: Command) => {
       const output = outputFor(command);
-      const result = await buildAudio(options.config, options.project, { edit: options.edit });
+      const result = await buildAudio(options.config, options.project, {
+        edit: options.edit,
+        snapBeats: options.snapBeats,
+        snapTolerance: options.snapTolerance,
+      });
       output.result(result);
       output.info(`Built ${result.samples} samples at ${result.sampleRate} Hz → ${Object.values(result.files).join(', ')}`);
       if (result.measured) output.info(`  ${result.measured.integratedLufs} LUFS · ${result.measured.truePeakDbfs} dBTP`);
       for (const warning of result.warnings) output.info(`  warn   ${warning}`);
+    });
+
+  program
+    .command('beats')
+    .argument('<media>', 'local audio (.wav, .mp3, .m4a, .flac) or video (.mp4, .mov) file')
+    .description('Detect beat onsets, BPM, and audio dynamics from any audio or video file (outputs beats.json)')
+    .option('--out <file>', 'optional JSON file path inside the project (e.g. .bayaan/beats.json)')
+    .option('--project <dir>', 'project directory for resolving --out (default: current directory)')
+    .action(async (media: string, options: BeatsOptions, command: Command) => {
+      process.exitCode = await runBeats(media, options, outputFor(command));
     });
 
   program.command('music').description('Discover music metadata online (explicit opt-in)')
@@ -395,8 +412,9 @@ export function createProgram(): Command {
     .option('--project <dir>', 'project directory (default: current directory)')
     .option('--engine <name>', 'compositor backend: auto, ffmpeg, or melt', 'auto')
     .option('--crf <value>', 'x264 CRF quality from 0 to 51 (lower is higher quality)', '18')
-    .option('--snap-beats <file>', 'optional beats.json path (from bayaan analyze) to snap internal clip cuts to strong beats')
+    .option('--snap-beats <file>', 'optional beats.json path (from bayaan beats/analyze) to snap internal clip cuts to strong beats')
     .option('--snap-tolerance <seconds>', 'maximum seconds to shift a cut when --snap-beats is set (default: 0.45)')
+    .option('--loudnorm [targetLufs]', 'normalize output audio loudness via EBU R128 loudnorm (default -14 LUFS, range -30..-5)')
     .action(async (options: CompositeOptions, command: Command) => {
       process.exitCode = await runComposite(options, outputFor(command));
     });
@@ -412,6 +430,7 @@ export function createProgram(): Command {
     .option('--edit <file>', 'path to edit graph JSON', '.bayaan/edit.json')
     .option('--project <dir>', 'project directory (default: current directory)')
     .option('--relative-paths', 'emit project-relative media paths instead of file:// absolute URIs')
+    .option('--bake-mattes', 'pre-bake matted overlays into ProRes 4444 alpha .mov clips in <out>-mattes/ for turnkey NLE transparency')
     .action(async (options: ExportEditOptions, command: Command) => {
       process.exitCode = await runExportOtio(options, outputFor(command));
     });
@@ -445,7 +464,8 @@ export function createProgram(): Command {
     .option('--preset <name>', 'built-in preset: title-3d, device-stage, or filmic-grade')
     .option('--blend <file>', 'existing local .blend scene file to render headlessly')
     .option('--script <file>', 'project-local Blender Python (.py) script receiving --bayaan-config <json>')
-    .option('--transparent', 'render transparent alpha background (requires .mov ProRes 4444 or .webm VP9)')
+    .addOption(new Option('--transparent', 'render transparent alpha background (auto-enabled for title-3d .mov; requires .mov or .webm)'))
+    .addOption(new Option('--no-transparent', 'disable automatic transparent alpha background (e.g. opaque title-3d .mov)').default(undefined))
     .option('--width <px>', 'output width in even pixels (64-7680; default: 1920 or --input width)')
     .option('--height <px>', 'output height in even pixels (64-4320; default: 1080 or --input height)')
     .option('--fps <fps>', 'frame rate (1-120; default: 30, --scene-id fps, or --input fps)')
@@ -454,6 +474,7 @@ export function createProgram(): Command {
     .option('--from-frame <frame>', 'explicit start frame (1-1000000)')
     .option('--to-frame <frame>', 'explicit inclusive end frame (1-1000000, >=--from-frame, cannot combine with --duration)')
     .option('--engine <name>', 'Blender render engine: auto, eevee, or cycles', 'auto')
+    .option('--render-engine <name>', 'explicit Blender render backend: cycles or eevee')
     .option('--samples <count>', 'render sample count (1-4096; preset default: 32, omitted in --blend mode unless set)')
     .option('--device <name>', 'Cycles compute device: auto, cpu, or gpu (preset default: auto, omitted in --blend mode unless set)')
     .option('--look <name>', 'color management view transform: agx, filmic, or standard (preset default: agx, omitted in --blend mode unless set)')
@@ -463,6 +484,7 @@ export function createProgram(): Command {
     .option('--font <file>', 'custom .ttf/.otf/.woff font file for --preset title-3d')
     .option('--material <preset>', 'surface material preset for title-3d: metallic, matte, emissive, or light')
     .option('--scale <factor>', 'typography scale multiplier (0.2-3) for --preset title-3d')
+    .option('--tracking <factor>', 'letter spacing multiplier (0.5-3, default 1.05) for --preset title-3d')
     .option('--y-offset <units>', 'vertical world Z shift (-2 to 2) for --preset title-3d (e.g. +0.4 behind subject head)')
     .option('--framing <mode>', 'camera framing preset for device-stage: hero, macro, or wide')
     .option('--lighting <mode>', 'studio lighting preset for device-stage: dark, studio, or bright')
@@ -470,6 +492,7 @@ export function createProgram(): Command {
     .option('--bg <hex>', 'background hex color (#RRGGBB) when opaque', '#090D16')
     .option('--texture <file>', 'local image/video texture for --preset device-stage screen')
     .option('--input <file>', 'input local video file (required for --preset filmic-grade)')
+    .option('--exposure <stops>', 'exposure compensation stops (-3 to 3, default 0) for --preset filmic-grade')
     .option('--bloom <amount>', 'optical Fog Glow bloom strength (0 to 1) for filmic-grade', '0.35')
     .option('--dispersion <amount>', 'subtle lens chromatic dispersion (0 to 0.05) for filmic-grade', '0.004')
     .option('--vignette <amount>', 'optical compositor vignette strength (0 to 1) for filmic-grade', '0.2')
