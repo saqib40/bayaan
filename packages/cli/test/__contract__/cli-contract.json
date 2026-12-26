@@ -57,7 +57,7 @@
     "  -h, --help                     display help for command",
     "",
     "Commands:",
-    "  doctor                         Check Node, ffmpeg/ffprobe and Remotion availability",
+    "  doctor                         Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
     "  init [options]                 Install the bayaan agent skills into this project and add .gitignore entries",
     "  timeline                       Edit scene timing and linked audio",
     "  audio                          Profile tracks and build timeline-linked score and effects",
@@ -78,6 +78,12 @@
     "  start [options] <video> [dir]  Analyze a reference video, scaffold a Remotion project and install agent skills in one",
     "                                 step",
     "  grade [options] <input>        Apply a 3D .cube LUT, contrast/saturation, vignette and subtle luma grain via FFmpeg",
+    "  render-overlay [options]       Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha",
+    "                                 channel)",
+    "  composite [options]            Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via",
+    "                                 FFmpeg or MLT (melt)",
+    "  export                         Export .bayaan/edit.json to open NLE formats (OpenTimelineIO .otio, MLT/Kdenlive",
+    "                                 .mlt/.kdenlive)",
     "  remux-audio [options]          Replace a rendered video audio track losslessly using Remotion WAV output or --audio",
     "  patch [options]                Re-render and splice one frame range into an existing video without a full re-render",
     "  audit [options] [dir]          Pre-render audit for media EOF overflows, duplicate clips, overlapping audio, and",
@@ -91,13 +97,13 @@
   "commands": [
     {
       "name": "doctor",
-      "description": "Check Node, ffmpeg/ffprobe and Remotion availability",
+      "description": "Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
       "arguments": [],
       "options": [],
       "help": [
         "Usage: bayaan doctor [options]",
         "",
-        "Check Node, ffmpeg/ffprobe and Remotion availability",
+        "Check Node, ffmpeg/ffprobe, Remotion, STT, and optional NLE/render engine availability",
         "",
         "Options:",
         "  -h, --help  display help for command"
@@ -360,6 +366,68 @@
               "whisperModel",
               "keys",
               "customCmdSet"
+            ],
+            "additionalProperties": false
+          },
+          "engines": {
+            "type": "object",
+            "properties": {
+              "melt": {
+                "type": "object",
+                "properties": {
+                  "found": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "found",
+                  "path",
+                  "version"
+                ],
+                "additionalProperties": false
+              },
+              "kdenlive": {
+                "type": "object",
+                "properties": {
+                  "found": {
+                    "type": "boolean"
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "found",
+                  "path",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "melt",
+              "kdenlive"
             ],
             "additionalProperties": false
           }
@@ -5076,6 +5144,585 @@
           "width",
           "height",
           "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "render-overlay",
+      "description": "Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output .mov (prores) or .webm (vp9) path inside the project"
+        },
+        {
+          "flags": "--codec <name>",
+          "long": "--codec",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)"
+        },
+        {
+          "flags": "--composition <id>",
+          "long": "--composition",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "composition id when the project registers several"
+        },
+        {
+          "flags": "--from <seconds>",
+          "long": "--from",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional start time in seconds"
+        },
+        {
+          "flags": "--to <seconds>",
+          "long": "--to",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "optional end time in seconds"
+        },
+        {
+          "flags": "--entry <file>",
+          "long": "--entry",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "src/index.ts",
+          "choices": null,
+          "description": "Remotion entry point, relative to the project"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "Remotion project directory (default: current directory)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan render-overlay [options]",
+        "",
+        "Render a transparent Remotion overlay (ProRes 4444 .mov or VP9 .webm with alpha channel)",
+        "",
+        "Options:",
+        "  --out <file>        output .mov (prores) or .webm (vp9) path inside the project",
+        "  --codec <name>      overlay alpha codec: prores (default for .mov) or vp9 (default for .webm)",
+        "  --composition <id>  composition id when the project registers several",
+        "  --from <seconds>    optional start time in seconds",
+        "  --to <seconds>      optional end time in seconds",
+        "  --entry <file>      Remotion entry point, relative to the project (default: \"src/index.ts\")",
+        "  --project <dir>     Remotion project directory (default: current directory)",
+        "  -h, --help          display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "project": {
+            "type": "string"
+          },
+          "composition": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string",
+            "enum": [
+              "prores",
+              "vp9"
+            ]
+          },
+          "pixelFormat": {
+            "type": "string"
+          },
+          "hasAlpha": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fps": {
+            "type": "number"
+          },
+          "frames": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "project",
+          "composition",
+          "out",
+          "codec",
+          "pixelFormat",
+          "hasAlpha",
+          "width",
+          "height",
+          "fps",
+          "frames",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "composite",
+      "description": "Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via FFmpeg or MLT (melt)",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output MP4/MOV path inside the project"
+        },
+        {
+          "flags": "--edit <file>",
+          "long": "--edit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".bayaan/edit.json",
+          "choices": null,
+          "description": "path to edit graph JSON"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        },
+        {
+          "flags": "--engine <name>",
+          "long": "--engine",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "auto",
+          "choices": null,
+          "description": "compositor backend: auto, ffmpeg, or melt"
+        },
+        {
+          "flags": "--crf <value>",
+          "long": "--crf",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": "18",
+          "choices": null,
+          "description": "x264 CRF quality from 0 to 51 (lower is higher quality)"
+        }
+      ],
+      "help": [
+        "Usage: bayaan composite [options]",
+        "",
+        "Composite .bayaan/edit.json clips, transitions, transparent overlays and audio via FFmpeg or MLT (melt)",
+        "",
+        "Options:",
+        "  --out <file>     output MP4/MOV path inside the project",
+        "  --edit <file>    path to edit graph JSON (default: \".bayaan/edit.json\")",
+        "  --project <dir>  project directory (default: current directory)",
+        "  --engine <name>  compositor backend: auto, ffmpeg, or melt (default: \"auto\")",
+        "  --crf <value>    x264 CRF quality from 0 to 51 (lower is higher quality) (default: \"18\")",
+        "  -h, --help       display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "ffmpeg",
+              "melt"
+            ]
+          },
+          "edit": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "height": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fps": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "clips": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "overlays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "hasAudio": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "engine",
+          "edit",
+          "out",
+          "width",
+          "height",
+          "fps",
+          "duration",
+          "clips",
+          "overlays",
+          "hasAudio",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export otio",
+      "description": "Export .bayaan/edit.json as an OpenTimelineIO (.otio) timeline for Resolve, Kdenlive, Premiere or FCP",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output .otio file path inside the project"
+        },
+        {
+          "flags": "--edit <file>",
+          "long": "--edit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".bayaan/edit.json",
+          "choices": null,
+          "description": "path to edit graph JSON"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        },
+        {
+          "flags": "--relative-paths",
+          "long": "--relative-paths",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "emit project-relative media paths instead of file:// absolute URIs"
+        }
+      ],
+      "help": [
+        "Usage: bayaan export otio [options]",
+        "",
+        "Export .bayaan/edit.json as an OpenTimelineIO (.otio) timeline for Resolve, Kdenlive, Premiere or FCP",
+        "",
+        "Options:",
+        "  --out <file>      output .otio file path inside the project",
+        "  --edit <file>     path to edit graph JSON (default: \".bayaan/edit.json\")",
+        "  --project <dir>   project directory (default: current directory)",
+        "  --relative-paths  emit project-relative media paths instead of file:// absolute URIs",
+        "  -h, --help        display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "edit": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "overlays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "duration": {
+            "type": "number"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string",
+            "const": "otio"
+          }
+        },
+        "required": [
+          "ok",
+          "edit",
+          "out",
+          "clips",
+          "overlays",
+          "duration",
+          "fps",
+          "format"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export mlt",
+      "description": "Export .bayaan/edit.json as an MLT / Kdenlive XML file (.mlt or .kdenlive)",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--out <file>",
+          "long": "--out",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": true,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "output .mlt or .kdenlive file path inside the project"
+        },
+        {
+          "flags": "--edit <file>",
+          "long": "--edit",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": ".bayaan/edit.json",
+          "choices": null,
+          "description": "path to edit graph JSON"
+        },
+        {
+          "flags": "--project <dir>",
+          "long": "--project",
+          "short": null,
+          "value": "required",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "project directory (default: current directory)"
+        },
+        {
+          "flags": "--relative-paths",
+          "long": "--relative-paths",
+          "short": null,
+          "value": "none",
+          "variadic": false,
+          "mandatory": false,
+          "negate": false,
+          "default": null,
+          "choices": null,
+          "description": "emit project-relative media paths instead of absolute paths"
+        }
+      ],
+      "help": [
+        "Usage: bayaan export mlt [options]",
+        "",
+        "Export .bayaan/edit.json as an MLT / Kdenlive XML file (.mlt or .kdenlive)",
+        "",
+        "Options:",
+        "  --out <file>      output .mlt or .kdenlive file path inside the project",
+        "  --edit <file>     path to edit graph JSON (default: \".bayaan/edit.json\")",
+        "  --project <dir>   project directory (default: current directory)",
+        "  --relative-paths  emit project-relative media paths instead of absolute paths",
+        "  -h, --help        display help for command"
+      ],
+      "jsonResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "edit": {
+            "type": "string"
+          },
+          "out": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "overlays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "duration": {
+            "type": "number"
+          },
+          "fps": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string",
+            "const": "mlt"
+          }
+        },
+        "required": [
+          "ok",
+          "edit",
+          "out",
+          "clips",
+          "overlays",
+          "duration",
+          "fps",
+          "format"
         ],
         "additionalProperties": false
       }

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
 import { checkRemotionVersions, versionMismatchSchema } from '../audit/remotion-versions.js';
+import { detectEngines, enginesReportSchema, type EngineDetectDeps } from '../engines/detect.js';
 import { inspectSttReadiness, sttReadinessSchema } from '../stt/env.js';
 import { ExitCode, type ExitCodeValue } from '../errors.js';
 import {
@@ -40,6 +41,7 @@ export const doctorReportSchema = z.object({
     mismatches: z.array(versionMismatchSchema).optional(),
   }),
   stt: sttReadinessSchema.optional(),
+  engines: enginesReportSchema.optional(),
 });
 
 export type DoctorReport = z.infer<typeof doctorReportSchema>;
@@ -49,6 +51,7 @@ export interface DoctorDeps {
   cwd: string;
   nodeVersion: string;
   resolve: Partial<ResolveDeps>;
+  engineDetect?: Partial<EngineDetectDeps>;
 }
 
 async function inspectTool(tool: ToolName, deps: Partial<ResolveDeps>): Promise<ToolReport> {
@@ -85,7 +88,16 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
   const nodeMajor = Number(deps.nodeVersion.split('.')[0]);
   const node = { version: deps.nodeVersion, ok: nodeMajor >= MIN_NODE_MAJOR, required: `>=${MIN_NODE_MAJOR}` };
 
-  const [ffmpeg, ffprobe] = await Promise.all([inspectTool('ffmpeg', deps.resolve), inspectTool('ffprobe', deps.resolve)]);
+  const engineDeps: Partial<EngineDetectDeps> = {
+    ...(deps.resolve.exec ? { exec: deps.resolve.exec } : {}),
+    ...(deps.resolve.env ? { env: deps.resolve.env } : {}),
+    ...deps.engineDetect,
+  };
+  const [ffmpeg, ffprobe, engines] = await Promise.all([
+    inspectTool('ffmpeg', deps.resolve),
+    inspectTool('ffprobe', deps.resolve),
+    detectEngines(engineDeps),
+  ]);
 
   const available: Record<string, boolean> = ffmpeg.path
     ? await checkFilters(ffmpeg.path, deps.resolve.exec)
@@ -108,6 +120,7 @@ export async function collectDoctorReport(overrides: Partial<DoctorDeps> = {}): 
       mismatches: versionCheck.mismatches,
     },
     stt,
+    engines,
   });
 }
 
@@ -161,7 +174,9 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
           : ' (optional — fallback bitmap labels active)'
         : gradeFilters.has(name)
           ? ' (optional — used by `bayaan grade`)'
-          : ' (optional)';
+          : name === 'xfade'
+            ? ' (optional — smooth transitions in `bayaan composite`)'
+            : ' (optional)';
     output.info(`[${ok ? 'ok ' : '-- '}] filter ${name}${note}`);
   }
   output.info(
@@ -186,6 +201,18 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
     if (report.stt.customCmdSet) {
       output.info('[ok ] BAYAAN_STT_CUSTOM_CMD set');
     }
+  }
+  if (report.engines) {
+    output.info(
+      report.engines.melt.found
+        ? `[ok ] melt ${report.engines.melt.version ?? ''} found (${report.engines.melt.path})`.replace('  ', ' ')
+        : '[-- ] melt not found (optional Tier 1 MLT render backend for `bayaan composite --engine melt`)',
+    );
+    output.info(
+      report.engines.kdenlive.found
+        ? `[ok ] kdenlive ${report.engines.kdenlive.version ?? ''} found (${report.engines.kdenlive.path})`.replace('  ', ' ')
+        : '[-- ] kdenlive not found (optional GUI NLE for `.kdenlive` / `.otio` exports)',
+    );
   }
   output.info(report.ok ? 'All required dependencies are available.' : 'Some required dependencies are missing.');
   return exitCodeFor(report);

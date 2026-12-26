@@ -44,6 +44,71 @@ export {
   type GradeFilterGraph,
 } from './commands/grade.js';
 export {
+  DEFAULT_EDIT_CONFIG,
+  editGraphSchema,
+  editClipSchema,
+  editOverlaySchema,
+  editAudioSchema,
+  editTransitionSchema,
+  resolveEditGraph,
+  loadEditGraph,
+  type EditGraph,
+  type EditGraphInput,
+  type EditClip,
+  type EditOverlay,
+  type EditTransition,
+  type ResolvedEdit,
+  type ResolvedClip,
+  type ResolvedOverlay,
+} from './edit/schema.js';
+export { buildOtioTimeline, type OtioExportOptions } from './edit/otio.js';
+export { buildMltXml, type MltExportOptions } from './edit/mlt.js';
+export {
+  detectMelt,
+  detectKdenlive,
+  detectEngines,
+  engineStatusSchema,
+  enginesReportSchema,
+  type EngineStatus,
+  type EnginesReport,
+  type EngineDetectDeps,
+} from './engines/detect.js';
+export {
+  exportOtio,
+  exportMlt,
+  runExportOtio,
+  runExportMlt,
+  exportOtioResultSchema,
+  exportMltResultSchema,
+  exportEditResultSchema,
+  type ExportEditOptions,
+  type ExportOtioResult,
+  type ExportMltResult,
+  type ExportEditResult,
+  type ExportEditDeps,
+} from './commands/export.js';
+export {
+  renderOverlay,
+  runRenderOverlay,
+  overlayRenderArgs,
+  renderOverlayResultSchema,
+  type OverlayCodec,
+  type RenderOverlayOptions,
+  type RenderOverlayResult,
+  type RenderOverlayDeps,
+} from './commands/render-overlay.js';
+export {
+  compositeEdit,
+  runComposite,
+  buildCompositeFilterGraph,
+  compositeResultSchema,
+  type CompositeEngine,
+  type CompositeOptions,
+  type CompositeResult,
+  type CompositeDeps,
+  type CompositeGraphResult,
+} from './commands/composite.js';
+export {
   retimeTimeline, retimeResultSchema, type RetimeOptions,
   rollTimeline, rollResultSchema, type RollOptions,
 } from './commands/timeline-retime.js';

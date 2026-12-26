@@ -8,13 +8,16 @@ import { audioProfileSchema } from '../../src/audio/profile.js';
 import { musicSearchSchema, sfxSearchSchema } from '../../src/audio/search.js';
 import { auditResultSchema } from '../../src/commands/audit.js';
 import { compareResultSchema } from '../../src/commands/compare.js';
+import { compositeResultSchema } from '../../src/commands/composite.js';
 import { doctorReportSchema } from '../../src/commands/doctor.js';
+import { exportMltResultSchema, exportOtioResultSchema } from '../../src/commands/export.js';
 import { gradeResultSchema } from '../../src/commands/grade.js';
 import { initResultSchema } from '../../src/commands/init.js';
 import { inspectResultSchema } from '../../src/commands/inspect.js';
 import { newResultSchema } from '../../src/commands/new.js';
 import { patchResultSchema } from '../../src/commands/patch.js';
 import { remuxAudioResultSchema } from '../../src/commands/remux-audio.js';
+import { renderOverlayResultSchema } from '../../src/commands/render-overlay.js';
 import { startResultSchema } from '../../src/commands/start.js';
 import { syncResultSchema } from '../../src/commands/sync.js';
 import { retimeResultSchema, rollResultSchema } from '../../src/commands/timeline-retime.js';
@@ -41,6 +44,10 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   new: newResultSchema,
   start: startResultSchema,
   grade: gradeResultSchema,
+  'render-overlay': renderOverlayResultSchema,
+  composite: compositeResultSchema,
+  'export otio': exportOtioResultSchema,
+  'export mlt': exportMltResultSchema,
   'remux-audio': remuxAudioResultSchema,
   patch: patchResultSchema,
   audit: auditResultSchema,
