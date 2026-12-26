@@ -378,6 +378,21 @@ describe('MLT native overlay.matte support', () => {
     ).rejects.toThrow(/loop: true/);
   });
 
+  it('rejects non-MLT binaries named melt (such as WiX Toolset melt.exe on Windows)', async () => {
+    const dir = await makeTempDir();
+    const fakeWixMelt = path.join(dir, 'melt');
+    await writeFile(fakeWixMelt, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const detected = await detectMelt({
+      env: { BAYAAN_MELT: fakeWixMelt },
+      exec: async () => ({
+        exitCode: 0,
+        stdout: 'Windows Installer XML Toolset Decompiler version 3.14.1.8722\nCopyright (c) .NET Foundation.\n',
+        stderr: '',
+      }),
+    });
+    expect(detected).toEqual({ found: false, path: null, version: null });
+  });
+
   it('matches FFmpeg alphamerge pixel-for-pixel with real melt (normal, inverted, inS > 0, image matte, rect + opacity)', async () => {
     const meltInfo = await detectMelt();
     if (!meltInfo.found || !meltInfo.path) {

@@ -80,7 +80,7 @@ async function probeEngine(
   envOverrideKey: string | undefined,
   versionArgs: readonly string[],
   deps: EngineDetectDeps,
-  options: { timeoutMs?: number; versionPattern?: RegExp } = {},
+  options: { timeoutMs?: number; versionPattern?: RegExp; signaturePattern?: RegExp } = {},
 ): Promise<EngineStatus> {
   const override = envOverrideKey ? deps.env[envOverrideKey]?.trim() : undefined;
   let binPath: string | null;
@@ -104,6 +104,9 @@ async function probeEngine(
     });
     if (res.exitCode !== 0) return { found: false, path: null, version: null };
     const combined = `${res.stdout}\n${res.stderr}`.trim();
+    if (options.signaturePattern && !options.signaturePattern.test(combined)) {
+      return { found: false, path: null, version: null };
+    }
     return {
       found: true,
       path: binPath,
@@ -121,7 +124,11 @@ export async function detectMelt(overrides: Partial<EngineDetectDeps> = {}): Pro
     platform: overrides.platform ?? process.platform,
     exec: overrides.exec ?? createExec(),
   };
-  return probeEngine(['melt-7', 'melt'], 'BAYAAN_MELT', ['-version'], deps);
+  return probeEngine(['melt-7', 'melt'], 'BAYAAN_MELT', ['-version'], deps, {
+    // Reject non-MLT binaries named `melt` (e.g. WiX Toolset's `melt.exe` MSI decompiler on Windows CI).
+    signaturePattern: /\b(?:melt(?:-\d+)?\s+\d|mltframework|meltytech)\b/i,
+    versionPattern: /melt(?:-\d+)?\s+(\d+\.\d+(?:\.\d+)?)/i,
+  });
 }
 
 /** Resolves optional Tier 1 Kdenlive executable from `PATH`. */
