@@ -14,6 +14,7 @@ import { exec } from '../ffmpeg/run.js';
 import { runFfmpeg, type MediaTools } from '../media/tools.js';
 import { assertNoSymlinkWithin } from '../safety.js';
 import { withProjectEdit, type ProjectEdit } from '../timeline/project-edit.js';
+import { loadAndSnapEditBeats, snappedCutSchema, type SnappedCut } from './composite.js';
 
 export const audioConfigSchema = z.strictObject({
   music: z.strictObject({
@@ -44,6 +45,7 @@ export const audioBuildSchema = z.object({
   sections: z.array(z.object({ act: z.string(), startSample: z.number(), endSample: z.number() })),
   ducking: z.object({ activeSeconds: z.number(), voiceOverMusicDb: z.number().nullable() }).optional(),
   measured: measurementSchema.optional(),
+  snappedCuts: z.array(snappedCutSchema).optional(),
   warnings: z.array(z.string()),
 });
 
@@ -128,17 +130,33 @@ export function editGraphToAudioTimeline(editGraph: ResolvedEdit): AudioTimeline
   return { fps, durationInFrames, ranges };
 }
 
+export interface AudioBuildOptions {
+  edit?: string;
+  snapBeats?: string;
+  snapTolerance?: number | string;
+}
+
 export async function buildAudio(
   configPath = '.bayaan/audio.json',
   projectDir = process.cwd(),
-  options: { edit?: string } = {},
+  options: AudioBuildOptions = {},
 ) {
   const root = path.resolve(projectDir);
   return withProjectEdit(root, false, async edit => {
     const config = audioConfigSchema.parse(JSON.parse(await edit.read(configPath)));
     if (options.edit !== undefined) {
-      const resolved = await loadEditGraph(root, options.edit);
-      return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved));
+      let resolved = await loadEditGraph(root, options.edit);
+      let snappedCuts: SnappedCut[] | undefined;
+      if (options.snapBeats !== undefined) {
+        const snapped = await loadAndSnapEditBeats(resolved, {
+          beatsFile: options.snapBeats,
+          tolerance: options.snapTolerance,
+          projectDir: root,
+        });
+        resolved = snapped.edit;
+        snappedCuts = snapped.snappedCuts;
+      }
+      return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved), snappedCuts);
     }
     let timelineSource: string | undefined;
     try {
@@ -147,20 +165,41 @@ export async function buildAudio(
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT') {
         // Footage-first fallback: if no Remotion src/timeline.ts exists, try .bayaan/edit.json.
-        const resolved = await loadEditGraph(root, DEFAULT_EDIT_CONFIG).catch(() => null);
+        let resolved = await loadEditGraph(root, DEFAULT_EDIT_CONFIG).catch(() => null);
         if (resolved) {
-          return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved));
+          let snappedCuts: SnappedCut[] | undefined;
+          if (options.snapBeats !== undefined) {
+            const snapped = await loadAndSnapEditBeats(resolved, {
+              beatsFile: options.snapBeats,
+              tolerance: options.snapTolerance,
+              projectDir: root,
+            });
+            resolved = snapped.edit;
+            snappedCuts = snapped.snappedCuts;
+          }
+          return stageAudio(edit, root, configPath, config, editGraphToAudioTimeline(resolved), snappedCuts);
         }
       }
       throw error;
+    }
+    if (options.snapBeats !== undefined) {
+      throw new BayaanError(
+        '--snap-beats requires `--edit <file>` (or `.bayaan/edit.json`); it cannot be used with Remotion `src/timeline.ts`.',
+      );
     }
     return stageAudio(edit, root, configPath, config, timelineSource);
   });
 }
 
 /** Render against proposed timeline text or resolved edit graph timeline, without exposing a partial edit to Remotion. */
-export async function stageAudio(edit: ProjectEdit, root: string, configPath: string,
-  config: z.infer<typeof audioConfigSchema>, timelineSourceOrModel: string | AudioTimeline) {
+export async function stageAudio(
+  edit: ProjectEdit,
+  root: string,
+  configPath: string,
+  config: z.infer<typeof audioConfigSchema>,
+  timelineSourceOrModel: string | AudioTimeline,
+  snappedCuts?: SnappedCut[],
+) {
   const timeline = typeof timelineSourceOrModel === 'string' ? parseAudioTimeline(timelineSourceOrModel) : timelineSourceOrModel;
   const samples = Math.round(timeline.durationInFrames * RATE / timeline.fps);
   if (samples < 1 || samples > 600 * RATE) throw new BayaanError('Audio builds support up to 10 minutes per composition.');
@@ -236,6 +275,7 @@ export async function stageAudio(edit: ProjectEdit, root: string, configPath: st
   for (const file of audioOutputs) edit.publish(file, staged(file));
   return audioBuildSchema.parse({
     ok: true, files, samples, sampleRate: RATE, sfxChannels: sfx.channels, ducking, measured, warnings,
+    ...(snappedCuts !== undefined ? { snappedCuts } : {}),
     sections: plan.map(({ act, start, end }) => ({ act, startSample: start, endSample: end })),
   });
 }

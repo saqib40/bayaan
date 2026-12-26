@@ -4,6 +4,7 @@ import { createProgram } from '../../src/cli.js';
 import { ExitCode, errorResultSchema } from '../../src/errors.js';
 import { analyzeResultSchema } from '../../src/commands/analyze.js';
 import { audioBuildSchema } from '../../src/commands/audio-build.js';
+import { beatsCommandResultSchema } from '../../src/commands/beats.js';
 import { audioProfileSchema } from '../../src/audio/profile.js';
 import { musicSearchSchema, sfxSearchSchema } from '../../src/audio/search.js';
 import { auditResultSchema } from '../../src/commands/audit.js';
@@ -40,6 +41,7 @@ export const JSON_RESULT_SCHEMAS: Record<string, z.ZodType> = {
   'timeline roll': rollResultSchema,
   'audio profile': audioProfileSchema,
   'audio build': audioBuildSchema,
+  beats: beatsCommandResultSchema,
   'music search': musicSearchSchema,
   'sfx search': sfxSearchSchema,
   compare: compareResultSchema,

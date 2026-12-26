@@ -442,6 +442,14 @@ Measures the first local audio stream offline. `--window` accepts 0.1–60 secon
 Levels are dBFS with a −96 dB floor. These are sample peaks, not mastered true peaks.
 An `intro`, `buildup`, `drop`, `breakdown` or `climax` is an energy-based suggestion; listen before choosing cuts.
 
+## `bayaan beats`
+
+```bash
+bayaan beats <media> [--out .bayaan/beats.json] [--project .] [--json]
+```
+
+Detects beat onsets, estimated BPM, and audio dynamics from any local audio (`.wav`, `.mp3`, `.m4a`, `.flac`, `.aac`, `.ogg`) or video (`.mp4`, `.mov`, `.mkv`, `.webm`) file without needing to run full `bayaan analyze`. When `--out` is passed, writes a `beats.json` file directly consumable by `bayaan composite --snap-beats` and `bayaan audio build --edit --snap-beats`.
+
 ## `bayaan audio build`
 
 ```bash
