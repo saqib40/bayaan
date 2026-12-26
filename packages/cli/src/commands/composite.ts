@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { buildMltXml } from '../edit/mlt.js';
+import { buildMltProfile, buildMltXml } from '../edit/mlt.js';
 import { DEFAULT_EDIT_CONFIG, loadEditGraph, type EditTransition, type ResolvedEdit } from '../edit/schema.js';
 import { detectMelt, type EngineDetectDeps } from '../engines/detect.js';
 import { BayaanError, ExitCode, MissingDependencyError, type ExitCodeValue } from '../errors.js';
@@ -527,8 +527,12 @@ export async function compositeEdit(
     const tempDir = await mkdtemp(path.join(tmpdir(), 'bayaan-melt-'));
     try {
       const mltPath = path.join(tempDir, 'edit.mlt');
+      const profilePath = path.join(tempDir, 'bayaan.profile');
       await writeFile(mltPath, buildMltXml(edit, { relativePaths: false }), 'utf8');
+      await writeFile(profilePath, buildMltProfile(edit), 'utf8');
       const meltArgs = [
+        '-profile',
+        profilePath,
         mltPath,
         '-consumer',
         'avformat',
