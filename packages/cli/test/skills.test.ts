@@ -51,29 +51,33 @@ interface Invocation {
   flags: string[];
 }
 
+const program = createProgram();
+const globalFlags = new Set(['--help', ...program.options.map((option) => option.long as string)]);
+const commands = new Map<string, Command>();
+const parentCommands: string[] = [];
+for (const command of program.commands) {
+  commands.set(command.name(), command);
+  if (command.commands.length > 0) parentCommands.push(command.name());
+  for (const sub of command.commands) commands.set(`${command.name()} ${sub.name()}`, sub);
+}
+const parentPattern = parentCommands.length > 0 ? `(?:(?:${parentCommands.join('|')}) )?` : '';
+const invocationRegex = new RegExp(`(?:^|[\\s(])bayaan\\s+(${parentPattern}[a-z][a-z-]*)(.*)$`);
+
 function bayaanInvocations(snippet: string): Invocation[] {
   const invocations: Invocation[] = [];
   for (const segment of snippet.replace(/\s#.*$/, '').split(/&&|\|\||;|\|/)) {
-    const match = /(?:^|[\s(])bayaan\s+((?:(?:audio|music|timeline) )?[a-z][a-z-]*)(.*)$/.exec(segment);
+    const match = invocationRegex.exec(segment);
     if (!match) continue;
     invocations.push({ command: match[1] as string, flags: [...(match[2] as string).matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)].map((m) => m[1] as string) });
   }
   return invocations;
-}
-
-const program = createProgram();
-const globalFlags = new Set(['--help', ...program.options.map((option) => option.long as string)]);
-const commands = new Map<string, Command>();
-for (const command of program.commands) {
-  commands.set(command.name(), command);
-  for (const sub of command.commands) commands.set(`${command.name()} ${sub.name()}`, sub);
 }
 const flagsOf = (command: Command) => new Set([...globalFlags, ...command.options.map((option) => option.long as string)]);
 const allFlags = new Set([...globalFlags, ...Array.from(commands.values()).flatMap((command) => command.options.map((option) => option.long as string))]);
 
 describe('skills', () => {
   it('ships the v1 skill set', () => {
-    expect(skillNames.sort()).toEqual(['bayaan-analyze', 'bayaan-brand-remap', 'bayaan-repair-loop', 'bayaan-workflow']);
+    expect(skillNames.sort()).toEqual(['bayaan-analyze', 'bayaan-brand-remap', 'bayaan-repair-loop', 'bayaan-story-edit', 'bayaan-workflow']);
   });
 
   describe.each(skillNames)('%s', (name) => {
@@ -148,6 +152,14 @@ function headingAnchors(markdown: string): Set<string> {
 const plannedCommands = new Set(['make']);
 
 describe('docs', () => {
+  it('documents every leaf CLI command in docs/cli-reference.md', () => {
+    const cliRef = readFileSync(path.join(repoRoot, 'docs/cli-reference.md'), 'utf8');
+    for (const [name, cmd] of commands.entries()) {
+      if (cmd.commands.length > 0) continue; // container command documented via subcommands
+      expect(cliRef, `docs/cli-reference.md is missing a section for "bayaan ${name}"`).toContain(`## \`bayaan ${name}\``);
+    }
+  });
+
   it('lists each supported agent target and its installation directory in the README', () => {
     const rows = readFileSync(path.join(repoRoot, 'README.md'), 'utf8').split('\n').filter(line => line.startsWith('|'));
     for (const id of AGENT_IDS) {

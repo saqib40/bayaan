@@ -1,10 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { audioBuildSchema, buildAudio } from '../src/commands/audio-build.js';
+import { auditAudioLicenses } from '../src/audio/licenses.js';
 import { audioProfileSchema } from '../src/audio/profile.js';
 import { addSection, duckMusic, planScore, RATE, sectionSchema } from '../src/audio/score.js';
+import { renderSfxStem } from '../src/audio/sfx.js';
 import { parseAudioTimeline } from '../src/audio/timeline.js';
+import { audioBuildSchema, buildAudio } from '../src/commands/audio-build.js';
 import { resolveFfmpeg } from '../src/ffmpeg/resolve.js';
 import { exec } from '../src/ffmpeg/run.js';
 
@@ -121,5 +123,91 @@ describe('audio build', () => {
     await expect(buildAudio(undefined, root)).rejects.toThrow(/audio-licenses/);
     expect(readFileSync(manifest, 'utf8')).toBe('{bad');
     expect(readFileSync(output, 'utf8')).toBe('keep');
+  });
+
+  it('supports stereo WAV sample SFX cues, SFX-only mixes without music, and SFX license attribution', async () => {
+    rmSync(file('.bayaan/audio-licenses.json'), { force: true });
+    writeFileSync(file('src/timeline.ts'), timeline());
+    await convert(['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=0.4', 'work_whoosh.wav']);
+    const sfxLicense = {
+      title: 'Room Whoosh',
+      artist: 'Foley Lab',
+      license: 'CC-BY',
+      sourceUrl: 'https://example.org/whoosh',
+      creditLine: 'SFX: "Room Whoosh" by Foley Lab (CC-BY)',
+    };
+    writeFileSync(file('sfx-only.json'), JSON.stringify({
+      sfx: [
+        { src: 'work_whoosh.wav', at: 'open.start', gain: 0.8, pan: -0.5, fadeInS: 0.01, fadeOutS: 0.02, license: sfxLicense },
+        { src: 'work_whoosh.wav', during: 'drop', everyS: 0.3, durationS: 0.15, gain: 0.6, license: sfxLicense },
+      ],
+    }));
+    const result = await buildAudio('sfx-only.json', root);
+    expect(result.sections).toEqual([]);
+    expect(result.sfxChannels).toBe(2);
+    expect(result.warnings).toEqual([]);
+    const manifestJson = JSON.parse(readFileSync(file('.bayaan/audio-licenses.json'), 'utf8')) as {
+      tracks: Array<{ file: string; creditLine?: string }>;
+    };
+    expect(manifestJson.tracks.some((t) => t.file === 'work_whoosh.wav' && t.creditLine === sfxLicense.creditLine)).toBe(true);
+    expect(readFileSync(file('.bayaan/CREDITS.md'), 'utf8')).toContain(sfxLicense.creditLine);
+    const sfxPcm = await pcm(result.files.sfx);
+    expect(sfxPcm.slice(0, RATE * 0.4).some((v) => v !== 0)).toBe(true);
+    expect(await pcm(result.files.bed)).toSatisfy((arr: Int16Array) => arr.every((v) => v === 0));
+
+    // Verify stereo L/R panning separation and unity-capped gain on rendered stem.
+    await convert(['-i', result.files.sfx, '-ac', '2', '-f', 's16le', 'stereo.raw']);
+    const stereoBuf = readFileSync(file('stereo.raw'));
+    const stereo = new Int16Array(stereoBuf.buffer, stereoBuf.byteOffset, stereoBuf.byteLength / 2);
+    let sumL = 0;
+    let sumR = 0;
+    for (let i = 0; i < RATE * 0.35; i++) {
+      sumL += Math.abs(stereo[i * 2]!);
+      sumR += Math.abs(stereo[i * 2 + 1]!);
+    }
+    expect(sumL).toBeGreaterThan(sumR * 1.25);
+
+    // SFX-only mix.wav passes auditAudioLicenses when all SFX samples are licensed, and flags missing/stale SFX licenses.
+    const cleanAudit = await auditAudioLicenses(root, [{ file: 'src/Root.tsx', line: 1, asset: 'audio/mix.wav' }]);
+    expect(cleanAudit).toEqual([]);
+
+    writeFileSync(file('sfx-unlicensed.json'), JSON.stringify({
+      sfx: [{ src: 'work_whoosh.wav', at: 'open.start', gain: 0.8 }],
+    }));
+    // Replace bytes so retained license from prior build does not carry over.
+    await convert(['-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=0.4', 'work_whoosh.wav']);
+    await buildAudio('sfx-unlicensed.json', root);
+    const unlicensedAudit = await auditAudioLicenses(root, [{ file: 'src/Root.tsx', line: 1, asset: 'audio/mix.wav' }]);
+    expect(unlicensedAudit.some((f) => f.code === 'audio-license-missing')).toBe(true);
+  });
+
+  it('caches decoded SFX samples per (src, srcStartS), caps pan at unity, and applies micro-fades on trimmed hits', async () => {
+    const parsed = parseAudioTimeline(timeline());
+    let loaderCalls = 0;
+    const result = await renderSfxStem(
+      [
+        { src: 'hit.wav', at: 'open.start', srcStartS: 0.1, durationS: 0.05, gain: 1, pan: -1 },
+        { src: 'hit.wav', at: 'drop.start', srcStartS: 0.1, durationS: 0.1, gain: 1, pan: 1 },
+      ],
+      parsed,
+      RATE,
+      async ({ maxSamples }) => {
+        loaderCalls += 1;
+        // Return a constant +1.0 stereo DC block longer than requested duration to trigger truncation micro-fade.
+        return new Float32Array(maxSamples * 2).fill(1.0);
+      },
+    );
+    expect(loaderCalls).toBe(1);
+    expect(result.channels).toBe(2);
+    // Unity-capped pan: no sample exceeds 1.0 even at hard pan -1 / +1.
+    let peak = 0;
+    for (let i = 0; i < result.pcm.length; i++) peak = Math.max(peak, Math.abs(result.pcm[i]!));
+    expect(peak).toBeLessThanOrEqual(1.0001);
+    // First sample of hit 1 (srcStartS > 0) is smoothly micro-faded in (< 0.5), middle is ~1.0, last sample is micro-faded out (< 0.5).
+    expect(result.pcm[0]!).toBeLessThan(0.5);
+    expect(result.pcm[500 * 2]!).toBeCloseTo(1.0, 2);
+    expect(result.pcm[500 * 2 + 1]!).toBeCloseTo(0.0, 2); // hard left pan -> right channel is silent
+    const endFrame = Math.round(0.05 * RATE) - 1;
+    expect(result.pcm[endFrame * 2]!).toBeLessThan(0.5);
   });
 });

@@ -152,13 +152,16 @@ export async function runDoctor(output: Output, overrides: Partial<DoctorDeps> =
   for (const [name, ok] of Object.entries(report.filters.required)) {
     output.info(`[${mark(ok)}] filter ${name} (required)`);
   }
+  const gradeFilters = new Set(['lut3d', 'vignette', 'noise', 'eq', 'blend']);
   for (const [name, ok] of Object.entries(report.filters.optional)) {
     const note =
       name === 'drawtext' && !ok
         ? process.platform === 'darwin'
           ? ' (optional — fallback bitmap labels active; install `ffmpeg-full` for native drawtext)'
           : ' (optional — fallback bitmap labels active)'
-        : ' (optional)';
+        : gradeFilters.has(name)
+          ? ' (optional — used by `bayaan grade`)'
+          : ' (optional)';
     output.info(`[${ok ? 'ok ' : '-- '}] filter ${name}${note}`);
   }
   output.info(

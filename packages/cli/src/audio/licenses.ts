@@ -29,12 +29,17 @@ const identity = z.strictObject({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 const generated = identity.extend({ file: z.literal(BED), source: identity, mixSha256: identity.shape.sha256.optional() });
+const silentBed = identity.extend({ file: z.literal(BED), kind: z.literal('silent'), mixSha256: identity.shape.sha256.optional() });
+const sfxManaged = identity.extend({ kind: z.literal('sfx') });
 // An unlicensed build records only the file identities. Adding the five license fields by
 // hand is equivalent to providing them to the builder; partial metadata is never sufficient.
 const manifestSchema = z.strictObject({
   tracks: z.array(z.union([
     generated.extend(licenseSchema.shape),
     generated,
+    silentBed,
+    sfxManaged.extend(licenseSchema.shape),
+    sfxManaged,
     identity.extend(licenseSchema.shape),
   ])).refine((tracks) => new Set(tracks.map((t) => t.file)).size === tracks.length),
 });
@@ -95,8 +100,16 @@ function describeManifestError(raw: unknown, error: z.ZodError): string {
       seenFiles.add(rec.file);
     }
     const isGenerated = rec.file === BED && 'source' in rec;
+    const isSilentBed = rec.file === BED && rec.kind === 'silent';
+    const isSfxManaged = rec.kind === 'sfx';
     const hasAnyLicenseKey = Object.keys(licenseSchema.shape).some((k) => k in rec);
-    const schema = isGenerated ? (hasAnyLicenseKey ? generatedLicensed : generated) : manualSchema;
+    const schema = isGenerated
+      ? (hasAnyLicenseKey ? generatedLicensed : generated)
+      : isSilentBed
+        ? silentBed
+        : isSfxManaged
+          ? (hasAnyLicenseKey ? sfxManaged.extend(licenseSchema.shape) : sfxManaged)
+          : manualSchema;
     const parsed = schema.safeParse(entry);
     if (!parsed.success && parsed.error.issues[0]) {
       return `${formatZodIssue(parsed.error.issues[0], `tracks[${i}]`)}.`;
@@ -131,6 +144,9 @@ async function hashesMatch(projectDir: string, track: Track, file = track.file):
       return await sha256(projectDir, file) === track.source.sha256;
     }
     if (await sha256(projectDir, track.file) !== track.sha256) return false;
+    if ('kind' in track && track.kind === 'silent') {
+      return file === BED || (file === MIX && track.mixSha256 === await sha256(projectDir, MIX));
+    }
     if (!('source' in track)) return file === track.file;
     if (await sha256(projectDir, track.source.file) !== track.source.sha256) return false;
     return file === BED || (file === MIX && track.mixSha256 === await sha256(projectDir, MIX));
@@ -139,15 +155,43 @@ async function hashesMatch(projectDir: string, track: Track, file = track.file):
   }
 }
 
-export async function recordMusicLicense(
+export interface SampleLicenseInput {
+  src: string;
+  license?: z.infer<typeof licenseSchema>;
+}
+
+export async function recordAudioLicenses(
   projectDir: string,
-  src: string,
-  license: z.infer<typeof licenseSchema> | undefined,
+  input: {
+    music?: { src: string; license?: z.infer<typeof licenseSchema> };
+    sfxSamples?: readonly SampleLicenseInput[];
+  },
   stagingDir?: string,
 ): Promise<string[]> {
   const previous = await readTracks(projectDir);
-  const tracks = previous.filter((t) => t.file !== BED);
-  const source = { file: src, sha256: await sha256(projectDir, src) };
+  const warnings: string[] = [];
+
+  // Merge duplicate SFX sample entries by src; never silently drop a license supplied on a later cue.
+  const mergedSfx = new Map<string, z.infer<typeof licenseSchema> | undefined>();
+  for (const sample of input.sfxSamples ?? []) {
+    const parsedLicense = sample.license ? licenseSchema.parse(sample.license) : undefined;
+    if (!mergedSfx.has(sample.src)) {
+      mergedSfx.set(sample.src, parsedLicense);
+    } else if (parsedLicense) {
+      const existing = mergedSfx.get(sample.src);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(parsedLicense)) {
+        throw new BayaanError(`Conflicting license metadata for SFX sample "${sample.src}".`);
+      }
+      mergedSfx.set(sample.src, parsedLicense);
+    }
+  }
+
+  // Prune previous auto-managed BED and SFX entries while preserving manual music entries.
+  const tracks = previous.filter((t) =>
+    t.file !== BED &&
+    !('kind' in t && t.kind === 'sfx') &&
+    !mergedSfx.has(t.file),
+  );
   const outputHash = (file: string) => stagingDir
     ? sha256(stagingDir, path.basename(file)) : sha256(projectDir, file);
   const bedSha256 = await outputHash(BED);
@@ -155,19 +199,48 @@ export async function recordMusicLicense(
     if (error.code !== 'ENOENT') throw error;
     return undefined;
   });
-  const warnings: string[] = [];
-  const oldBed = previous.find((t) => t.file === BED);
-  // Do not erase a hand-entered license on an identical rebuild, or carry it to new bytes.
-  if (!license && oldBed && 'license' in oldBed && 'source' in oldBed &&
-    oldBed.source.file === src && oldBed.source.sha256 === source.sha256 && oldBed.sha256 === bedSha256) {
-    tracks.push({ ...oldBed, mixSha256 });
-    warnings.push(`No music license supplied; retained the matching entry in ${MANIFEST}.`);
+
+  if (input.music) {
+    const { src, license } = input.music;
+    const source = { file: src, sha256: await sha256(projectDir, src) };
+    const oldBed = previous.find((t) => t.file === BED);
+    // Do not erase a hand-entered license on an identical rebuild, or carry it to new bytes.
+    if (!license && oldBed && 'license' in oldBed && 'source' in oldBed &&
+      oldBed.source.file === src && oldBed.source.sha256 === source.sha256 && oldBed.sha256 === bedSha256) {
+      tracks.push({ ...oldBed, mixSha256 });
+      warnings.push(`No music license supplied; retained the matching entry in ${MANIFEST}.`);
+    } else {
+      tracks.push({
+        file: BED, sha256: bedSha256, source, mixSha256,
+        ...(license && licenseSchema.parse(license)),
+      });
+      if (!license) warnings.push(`No music license supplied for ${src}; add attribution and license details to ${MANIFEST}.`);
+    }
   } else {
-    tracks.push({
-      file: BED, sha256: bedSha256, source, mixSha256,
-      ...(license && licenseSchema.parse(license)),
-    });
-    if (!license) warnings.push(`No music license supplied for ${src}; add attribution and license details to ${MANIFEST}.`);
+    tracks.push({ file: BED, kind: 'silent', sha256: bedSha256, mixSha256 });
+  }
+
+  for (const [src, license] of mergedSfx) {
+    const fileHash = await sha256(projectDir, src);
+    const oldEntry = previous.find((t) => t.file === src && !('source' in t));
+    if (license) {
+      tracks.push({ file: src, kind: 'sfx', sha256: fileHash, ...license });
+    } else if (oldEntry && 'license' in oldEntry && oldEntry.sha256 === fileHash) {
+      tracks.push({
+        file: src,
+        kind: 'sfx',
+        sha256: fileHash,
+        title: oldEntry.title,
+        artist: oldEntry.artist,
+        sourceUrl: oldEntry.sourceUrl,
+        license: oldEntry.license,
+        creditLine: oldEntry.creditLine,
+      });
+      warnings.push(`No SFX license supplied for ${src}; retained the matching entry in ${MANIFEST}.`);
+    } else {
+      tracks.push({ file: src, kind: 'sfx', sha256: fileHash });
+      warnings.push(`No license supplied for SFX sample ${src}; add attribution to ${MANIFEST} if required.`);
+    }
   }
 
   const credits = new Set<string>();
@@ -185,6 +258,15 @@ export async function recordMusicLicense(
   await writeFile(manifest, `${JSON.stringify({ tracks }, null, 2)}\n`);
   await writeFile(creditsFile, ['# Music credits', ...credits].join('\n\n') + '\n');
   return warnings;
+}
+
+export async function recordMusicLicense(
+  projectDir: string,
+  src: string,
+  license: z.infer<typeof licenseSchema> | undefined,
+  stagingDir?: string,
+): Promise<string[]> {
+  return recordAudioLicenses(projectDir, { music: { src, license } }, stagingDir);
 }
 
 const NON_MUSIC = /(?:^|\/)(?:vo|voice[-_ ]?over|voice|dialogue|narration|speech|sfx|fx|sound[-_ ]?effects?|sub_hit|riser|whoosh|ui_pop|tick)(?=[/._\d -])/i;
@@ -219,10 +301,11 @@ export async function auditAudioLicenses(
       }
     }
     const file = `public/${asset}`;
-    // A generated mix carries the bed's license, not an independent claim of authorization.
+    // A generated mix carries the bed's license (or silent-bed marker on SFX-only builds), plus any managed SFX samples.
     const track = tracks.find((t) => t.file === file) ??
-      tracks.find((t) => 'source' in t && (file === MIX || file === t.source.file));
-    if (!track || !('license' in track)) {
+      tracks.find((t) => ('source' in t || ('kind' in t && t.kind === 'silent')) && (file === MIX || ('source' in t && file === t.source.file)));
+    const isSilentBedTrack = track !== undefined && 'kind' in track && track.kind === 'silent';
+    if (!track || (!isSilentBedTrack && !('license' in track))) {
       findings.push({
         ...usage, severity: 'warning', code: 'audio-license-missing',
         message: `Missing music license for ${file}; add a verified entry to ${MANIFEST}.`,
@@ -232,6 +315,22 @@ export async function auditAudioLicenses(
         ...usage, severity: 'warning', code: 'audio-license-stale',
         message: `Music file or source for ${file} is missing or changed; verify its license and update ${MANIFEST}.`,
       });
+    }
+    if (file === MIX) {
+      for (const sfxTrack of tracks) {
+        if (!('kind' in sfxTrack && sfxTrack.kind === 'sfx')) continue;
+        if (!('license' in sfxTrack)) {
+          findings.push({
+            ...usage, severity: 'warning', code: 'audio-license-missing',
+            message: `Missing SFX sample license for ${sfxTrack.file} baked into ${file}; add a verified entry to ${MANIFEST}.`,
+          });
+        } else if (!await hashesMatch(projectDir, sfxTrack)) {
+          findings.push({
+            ...usage, severity: 'warning', code: 'audio-license-stale',
+            message: `SFX sample ${sfxTrack.file} baked into ${file} is missing or changed; verify its license and update ${MANIFEST}.`,
+          });
+        }
+      }
     }
   }
   return findings;
