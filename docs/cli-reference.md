@@ -56,6 +56,8 @@ its result. Without `--json`, errors go to stderr as `bayaan: <message>`.
 | `BAYAAN_FFMPEG` | Path to the ffmpeg binary to use. Must exist and run, otherwise exit 2. |
 | `BAYAAN_FFPROBE` | Path to the ffprobe binary to use. Same rules. |
 | `BAYAAN_MELT` | Optional path to the Tier 1 MLT (`melt`) executable used by `bayaan composite --engine melt`. |
+| `BAYAAN_BLENDER` | Optional path to the Tier 3 Blender 4.2+/5.x executable used by `bayaan vfx render` (also checks `PATH`, macOS `Blender.app`, and Windows `Program Files\Blender Foundation`). |
+| `BAYAAN_BLENDER_TIMEOUT_MS` | Optional default Blender render timeout in milliseconds (`10000..86400000`; default `3600000` / 1 hour, overridden by `--timeout`). |
 | `BAYAAN_RVM_MODEL` | Optional path to an Apache-2.0 Robust Video Matting `.onnx` file used by `bayaan cutout --backend rvm` (or `auto`). |
 | `BAYAAN_PYTHON` | Optional path to the Python 3 executable (with `onnxruntime` + `numpy`) used by `bayaan cutout --backend rvm`. |
 | `BAYAAN_MATTE_CMD` | Optional custom matting command template (`{input}`, `{output}`, `{width}`, `{height}`, `{fps}`) executed without a shell by `bayaan cutout --backend custom` (or `auto`). |
@@ -76,7 +78,7 @@ bayaan doctor
 No options. Reports the Node version (requires 20+), the ffmpeg and ffprobe in use with their path, version and
 source (`env`, `system` or `bundled`), the required filters (`select`, `tile`, `scale`) and optional ones (`scdet`,
 `drawtext`, `lut3d`, `vignette`, `noise`, `eq`, `blend`, `xfade`, `colorkey`, `lumakey`, `alphamerge`,
-`alphaextract`, `despill`, `scale2ref`), optional Tier 1 external engines (`melt`, `kdenlive`), optional Tier 2
+`alphaextract`, `despill`, `scale2ref`), optional Tier 1/3 external engines (`melt`, `kdenlive`, `blender`), optional Tier 2
 subject matting readiness (`BAYAAN_MATTE_CMD`, `BAYAAN_RVM_MODEL`, `python3` + `onnxruntime`/`numpy`), and whether
 Remotion is installed in the current directory (only needed later, for `new` projects and `render-range`).
 
@@ -739,6 +741,66 @@ bayaan export mlt --out <file> [--edit <file>] [--project <dir>] [--relative-pat
 
 ```bash
 bayaan export mlt --out out/project.kdenlive --json
+```
+
+## `bayaan vfx presets`
+
+List built-in Tier 3 Blender 4.x/5.x headless VFX presets (`title-3d`, `device-stage`, `filmic-grade`) and
+check whether Blender is available via `BAYAAN_BLENDER`, `PATH`, macOS `Blender.app`, or Windows `Program Files\Blender Foundation`.
+
+```bash
+bayaan vfx presets --json
+```
+
+- `--json`: `{ ok, blender: { found, path, version }, presets: [{ id, title, description, supportsTransparent, requiresInput, parameters }] }`.
+- Exit: `0`.
+
+## `bayaan vfx render`
+
+Render a Tier 3 Blender 4.x/5.x headless hero shot, 32-bit float filmic compositor pass, existing `.blend`
+scene, or project-local Blender Python script into a verified BT.709 `.mp4` or transparent alpha overlay
+(`.mov` ProRes 4444 / `.webm` VP9) ready for `bayaan composite` or Remotion.
+
+```text
+bayaan vfx render --out <file> (--preset <title-3d|device-stage|filmic-grade> | --blend <file> | --script <file>)
+                  [--transparent] [--width <px>] [--height <px>] [--fps <fps>] [--duration <seconds>]
+                  [--scene-id <id>] [--from-frame <n>] [--to-frame <n>] [--engine <auto|eevee|cycles>]
+                  [--samples <count>] [--device <auto|cpu|gpu>] [--look <agx|filmic|standard>]
+                  [--text <label>] [--accent <hex>] [--bg <hex>] [--texture <file>] [--input <file>]
+                  [--bloom <0-1>] [--dispersion <0-0.05>] [--vignette <0-1>] [--crf <0-51>]
+                  [--timeout <seconds>] [--project <dir>]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--out <file>` | | Output `.mp4`, `.mov`, or `.webm` path inside `--project` |
+| `--preset <name>` | | Built-in Blender 4.x/5.x preset: `title-3d`, `device-stage`, or `filmic-grade` |
+| `--blend <file>` | | Existing local `.blend` file to render headlessly (opened with Blender auto-execution disabled for safety; preserves scene `--samples`/`--device`/`--look` unless explicitly passed) |
+| `--script <file>` | | Project-local Blender Python (`.py`) script; receives the JSON job config path after `--` (keys: `framesDir`, `width`, `height`, `fps`, `frameStart`, `frameEnd`, `transparent`, `engine`, `samples`, `device`, `look`) and must write numbered `.png` frames into `framesDir` |
+| `--transparent` | `false` | Render alpha background (requires `.mov` ProRes 4444 or `.webm` VP9; not supported with `filmic-grade`) |
+| `--width` / `--height` | `1920` / `1080` (or `--input` size) | Even output dimensions in pixels (`64..7680` / `64..4320`) |
+| `--fps` / `--duration` | `30` / `4` (or `--scene-id` / `--input`) | Frame rate (`1..120`) and duration in seconds (`>0..120`) |
+| `--scene-id <id>` | | Inherit exact `fps` and `duration` from `src/timeline.ts` |
+| `--from-frame` / `--to-frame` | `1` .. duration frames | Explicit inclusive Blender frame range (`1..1000000`; `--to-frame` cannot combine with `--duration`) |
+| `--engine <name>` | `auto` | `auto` (`BLENDER_EEVEE` / `BLENDER_EEVEE_NEXT`, or `CYCLES` CPU on headless Linux without display/DRI), `eevee`, or `cycles` |
+| `--samples <count>` | `32` (presets) / scene default (`--blend`) | Render sample count (`1..4096`) |
+| `--device <name>` | `auto` (presets) / scene default (`--blend`) | Cycles compute device: `auto`, `cpu`, or `gpu` |
+| `--look <name>` | `agx` (presets) / scene default (`--blend`) | View transform: `agx` (with automatic fallback to `Filmic`), `filmic`, or `standard` |
+| `--text` / `--accent` / `--bg` | `"BAYAAN"` / `#38BDF8` / `#090D16` | Parameters for `title-3d` and `device-stage` |
+| `--texture <file>` | | Local PNG/JPG/MP4 placed onto the 3D display slab in `device-stage` (optional; falls back to `--accent` glow) |
+| `--input <file>` | | Required input video for `filmic-grade` (audio is preserved & frame-synced on `.mp4`/`.mov`; omitted with a warning on `.webm`) |
+| `--bloom` / `--dispersion` / `--vignette` | `0.35` / `0.004` / `0.2` | 32-bit float compositor controls for `filmic-grade` |
+| `--crf <value>` | `18` | H.264/VP9 CRF quality (`0..51`) |
+| `--timeout <seconds>` | `3600` (or `BAYAAN_BLENDER_TIMEOUT_MS`) | Blender render timeout (`10..86400` seconds) |
+| `--project <dir>` | current directory | Project directory containing `--out`, `--script`, and `src/timeline.ts` |
+
+- Renders numbered PNG frames headlessly in Blender background mode (with non-zero Python exit propagation) and encodes via Bayaan's FFmpeg for guaranteed BT.709 color tagging and alpha integrity.
+- `--json`: `{ ok, mode, preset, blenderVersion, engine, out, transparent, width, height, fps, frames, duration, hasAudio, warnings }`.
+- Exit: `0`; `1` for invalid options/paths or Blender/FFmpeg render failure; `2` when Blender or FFmpeg/ffprobe is missing.
+
+```bash
+bayaan vfx render --preset title-3d --text "LAUNCH" --transparent --out out/hero-title.mov --scene-id scene01 --json
+bayaan vfx render --preset filmic-grade --input out/video.mp4 --out out/filmic.mp4 --bloom 0.4 --look agx --json
 ```
 
 ## `bayaan remux-audio`
